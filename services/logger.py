@@ -3,9 +3,12 @@ from __future__ import annotations
 import os
 import logging
 import sys
+from collections import deque
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Generator
+import asyncio
+import threading
+from typing import Any, Generator
 
 import loguru
 from loguru import logger
@@ -53,6 +56,23 @@ _sensitive: set[str] = set()
 
 # "auto" → show source only for DEBUG/TRACE; "always" / "never"
 _show_source_mode: str = "always"
+
+# ── In-memory redacted log buffer for WebUI / SSE ──
+_LOG_LEVEL_NO = {
+    "TRACE": 5,
+    "DEBUG": 10,
+    "INFO": 20,
+    "WARNING": 30,
+    "ERROR": 40,
+    "CRITICAL": 50,
+}
+_log_lock = threading.Lock()
+_log_buffer: deque[dict[str, Any]] = deque(maxlen=300)
+_log_seq = 0
+_log_subscribers: list[
+    tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]
+] = []
+_memory_sink_id: int | None = None
 
 
 # ── Sensitive value redaction ──
@@ -222,11 +242,102 @@ logger.remove()
 
 _configure_stdlib_logging()
 
+
+def _push_queue_item(q: asyncio.Queue[dict[str, Any]], entry: dict[str, Any]) -> None:
+    if q.full():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        q.put_nowait(entry)
+    except asyncio.QueueFull:
+        pass
+
+
+def _memory_sink(message: "loguru.Message") -> None:
+    global _log_seq
+    record = message.record
+    lvl = record["level"].name
+    msg = record["message"]
+    if _sensitive:
+        msg = replace_sensitive(msg)
+    source = str(record["extra"].get("source", "") or "")
+    name = str(record["extra"].get("name", "") or "")
+    with _log_lock:
+        _log_seq += 1
+        entry = {
+            "seq": _log_seq,
+            "ts": record["time"].isoformat(),
+            "level": lvl,
+            "name": name,
+            "source": source,
+            "message": msg,
+        }
+        _log_buffer.append(entry)
+        subs = list(_log_subscribers)
+    for loop, q in subs:
+        if loop.is_closed():
+            continue
+        try:
+            loop.call_soon_threadsafe(_push_queue_item, q, entry)
+        except RuntimeError:
+            pass
+
+
+def get_recent_logs(
+    limit: int = 200,
+    level: str | None = None,
+    name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return recent redacted log entries from the in-memory ring buffer."""
+    limit = max(1, min(int(limit), 300))
+    min_no = _LOG_LEVEL_NO.get(level.upper(), 0) if level else 0
+    needle = name.strip().lower() if name else ""
+    with _log_lock:
+        items = list(_log_buffer)
+    out: list[dict[str, Any]] = []
+    for entry in items:
+        if min_no and _LOG_LEVEL_NO.get(entry["level"], 0) < min_no:
+            continue
+        if needle:
+            hay = f"{entry.get('name', '')} {entry.get('source', '')}".lower()
+            if needle not in hay:
+                continue
+        out.append(entry)
+    return out[-limit:]
+
+
+def subscribe_logs(
+    loop: asyncio.AbstractEventLoop, maxsize: int = 200
+) -> asyncio.Queue[dict[str, Any]]:
+    """Register an asyncio queue to receive live redacted log entries."""
+    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=maxsize)
+    with _log_lock:
+        _log_subscribers.append((loop, q))
+    return q
+
+
+def unsubscribe_logs(q: asyncio.Queue[dict[str, Any]]) -> None:
+    """Remove a previously registered log subscriber queue."""
+    with _log_lock:
+        _log_subscribers[:] = [
+            (lp, sub_q) for lp, sub_q in _log_subscribers if sub_q is not q
+        ]
+
+
 # ── Console sink ──
 _console_id = logger.add(
     sys.stdout,
     level="INFO",
     format=_console_format,
+    filter=_masking_filter,
+)
+
+# ── In-memory redacted buffer sink ──
+_memory_sink_id = logger.add(
+    _memory_sink,
+    level="DEBUG",
     filter=_masking_filter,
 )
 

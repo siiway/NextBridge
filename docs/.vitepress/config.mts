@@ -84,6 +84,7 @@ function enSidebar() {
       text: 'Extending',
       items: [
         { text: 'Plugin Development', link: `${prefix}/plugins` },
+        { text: 'WebUI Console', link: `${prefix}/webui` },
         { text: 'Admin API', link: `${prefix}/admin-api` },
       ],
     },
@@ -130,6 +131,7 @@ function zhSidebar() {
       text: '扩展',
       items: [
         { text: '插件开发', link: `${prefix}/plugins` },
+        { text: 'WebUI 控制台', link: `${prefix}/webui` },
         { text: '管理 API', link: `${prefix}/admin-api` },
       ],
     },

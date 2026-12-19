@@ -21,6 +21,11 @@ data/
 # ruff
 .ruff_cache/
 
+# pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
 # UV
 .uv-cache/
 
@@ -34,6 +39,26 @@ result
 # Documentation site (VitePress)
 docs/node_modules/
 docs/.vitepress/cache/
+docs/.vitepress/dist/
+
+# WebUI source dependencies (built output in services/webui_assets/ is committed)
+webui/node_modules/
+webui/dist/
+webui/.vite/
+webui/*.tsbuildinfo
+webui/.env.local
+webui/.env.*.local
+webui/vite.config.*.timestamp-*
 
 # Wrangler local cache (contains account id)
 .wrangler/
+
+# Package manager logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS generated files
+.DS_Store
+Thumbs.db

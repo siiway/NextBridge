@@ -8,7 +8,7 @@ NextBridge 提供一组用于运行时查看与管理的 HTTP API，由共享 HT
 
 ## 鉴权
 
-除 `GET /_nextbridge/health` 外，所有路由都需要 HTTP Basic Auth，凭据来自：
+除 `GET /_nextbridge/health` 与 `/_nextbridge/auth/*` 外，所有路由都接受 HTTP Basic Auth 或由 `POST /_nextbridge/auth/login` 签发的 `HttpOnly; SameSite=Strict` 会话 Cookie（用于 [WebUI 控制台](./webui)），凭据来自：
 
 ```yaml
 global:
@@ -17,9 +17,10 @@ global:
       enable: true
       user: admin
       password: change-me
+      webui: true
 ```
 
-鉴权为 fail-closed：管理 API 未启用时，受保护的路由根本不存在。鉴权失败会记入审计日志。
+鉴权为 fail-closed：管理 API 未启用时，受保护的路由（以及 `/_nextbridge/ui/`）根本不存在。鉴权失败会记入审计日志，且登录接口内置按 IP 的失败限流（5 分钟内失败 8 次返回 `429`）。
 
 ## 响应格式
 
@@ -56,6 +57,13 @@ global:
 | `GET` | `/_nextbridge/metrics` | Prometheus 文本格式指标 |
 | `GET` | `/_nextbridge/rules` | 当前规则及文件路径、内容哈希 |
 | `GET` | `/_nextbridge/config` | 当前配置，敏感值已脱敏 |
+| `GET` | `/_nextbridge/summary` | 运行版本、时长、结构化指标、数据库统计与热更新键列表 |
+| `GET` | `/_nextbridge/platforms` | 已注册平台能力、频道字段提示与配置 JSON Schema |
+| `GET` | `/_nextbridge/logs` | 最近已脱敏的内存日志记录（支持 `limit`、`level`、`source`） |
+| `GET` | `/_nextbridge/audit` | 最近的操作审计日志记录（倒序） |
+| `GET` | `/_nextbridge/bindings` | 查询 `/nb bind` 跨平台用户绑定分组（支持 `q` 搜索） |
+| `GET` | `/_nextbridge/stream` | SSE 实时事件流（推送 `log`、`bridge.message`、`driver.*`、`plugin.*`） |
+| `GET` | `/_nextbridge/ui/` | 内置 shadcn/ui WebUI 控制台（当 `plugins.admin.webui` 为 `true` 时挂载） |
 
 ## 规则
 
@@ -67,20 +75,32 @@ global:
 | `PUT` | `/_nextbridge/admin/rules` | 替换整个规则列表（请求体 `{"rules": [...]}`） |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | 将请求体合并进指定 id 的规则 |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | 删除指定 id 的规则 |
+| `POST` | `/_nextbridge/admin/rules/test` | 路由试跑器（Dry-Run）：不真发消息，返回命中规则与渲染预览 |
 
 ### 乐观并发
 
-为避免覆盖 API 之外做出的编辑，请将最近一次读取得到的 `sha256`（来自 `GET /_nextbridge/rules`）作为 `If-Match` 头发送。若文件已变化，请求会以 `409 conflict` 失败。加 `?force=true` 可强制覆盖。
+为避免覆盖 API 之外做出的编辑，请将最近一次读取得到的 `sha256`（来自 `GET /_nextbridge/rules`）作为 `If-Match` 请求头或 `?expected_sha256=<sha>` 查询参数发送。若文件已变化，请求会以 `409 conflict` 失败。加 `?force=true` 可强制覆盖。
 
 ## 配置
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `PATCH` | `/_nextbridge/admin/config` | 更新可热重载的全局键 |
+| `PATCH` | `/_nextbridge/admin/config` | 更新可热重载的全局键（请求体直接为键值对，如 `{"command_prefix": "nb"}`） |
+| `GET` | `/_nextbridge/admin/config/raw` | 读取磁盘上的原始配置文件文本（YAML / JSON / TOML）与哈希 |
+| `POST` | `/_nextbridge/admin/config/validate` | 仅校验传入的 `{"content": "..."}` 原始配置文本，不写入磁盘 |
+| `PUT` | `/_nextbridge/admin/config/raw` | 校验、备份并原子写入完整原始配置（可配合 `apply_reload` 自动热重载，并返回需重启的键列表） |
 
-仅允许在运行时修改以下键（请求体 `{"keys": {"command_prefix": "nb"}}`）；其它键返回 `400 not_hot_reloadable`，`details` 中给出允许的键集合：
+`PATCH /_nextbridge/admin/config` 仅允许在运行时修改以下键；其它键返回 `400 not_hot_reloadable`，`details` 中给出允许的键集合：
 
 `command_prefix`、`strict_echo_match`、`fuzzy_mention_match`、`mention_notify_control`、`send_timeout`、`sanitize_nickname`。
+
+## 驱动器与账号绑定
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `PUT` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | 新增或更新驱动实例配置（密钥字段传 `***` 时保留原值），保存后自动重载驱动 |
+| `DELETE` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | 删除驱动实例配置并自动停止运行 |
+| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | 解除指定跨平台账号绑定 |
 
 ## 插件
 

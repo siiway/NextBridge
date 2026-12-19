@@ -250,7 +250,7 @@ NextBridge 使用 SQLAlchemy 进行数据库操作，支持多种数据库后端
 | `http.port` | 否 | `9080` | 共享 HTTP 服务器端口 |
 | `http.root_path` | 否 | `""` | ASGI `root_path`，在带路径前缀的反向代理后使用 |
 | `http.log_level` | 否 | `"info"` | Uvicorn 日志级别（`critical`、`error`、`warning`、`info`、`debug`） |
-| `http.enable` | 否 | `"unset"` | HTTP 服务器启动模式。`"unset"`：当有驱动器挂载子应用时自动启动。`"true"`：始终启动。`"false"`：从不启动。 |
+| `http.enable` | 否 | `"unset"` | HTTP 服务器启动模式。`"unset"`：当有驱动器挂载子应用或开启了管理 API/WebUI 时自动启动。`"true"`：始终启动。`"false"`：从不启动。 |
 
 ```json
 {
@@ -348,7 +348,8 @@ environment:
 | `plugins.health_check_interval` | 否 | `60` | 定期驱动器健康检查间隔（秒）。设为 `0` 禁用 |
 | `plugins.admin.enable` | 否 | `false` | 启用管理 API（读端点 `/_nextbridge/{health,drivers,plugins,metrics,rules,config}` 与写端点 `/_nextbridge/admin/*`）。需同时设置 `password`；未启用时除 `health` 外全部不可达 |
 | `plugins.admin.user` | 否 | `"admin"` | 管理 API 的用户名（HTTP Basic Auth） |
-| `plugins.admin.password` | 否 | `""` | 管理 API 访问密码（HTTP Basic Auth）。`admin.enable` 为 `true` 时必填 |
+| `plugins.admin.password` | 否 | `""` | 管理 API 访问密码（HTTP Basic Auth / WebUI 登录）。`admin.enable` 为 `true` 时必填 |
+| `plugins.admin.webui` | 否 | `true` | 当 `admin.enable` 为 `true` 时是否在 `/_nextbridge/ui/` 挂载内置 shadcn/ui WebUI 控制台。参见[WebUI 控制台](./webui) |
 
 ```json
 {

@@ -53,6 +53,8 @@
  - psycopg2
  - ruamel.yaml
  - prometheus-client
+ - [@material/web](https://github.com/material-components/material-web)
+ - [Lit](https://lit.dev)
 
 ## License
 

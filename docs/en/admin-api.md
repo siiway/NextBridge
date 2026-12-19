@@ -8,7 +8,7 @@ The API is only reachable when `global.plugins.admin.enable` is `true` and a pas
 
 ## Authentication
 
-All routes except `GET /_nextbridge/health` require HTTP Basic Auth using the credentials from:
+All routes except `GET /_nextbridge/health` and `/_nextbridge/auth/*` accept either HTTP Basic Auth or an `HttpOnly; SameSite=Strict` signed session cookie issued by `POST /_nextbridge/auth/login` (used by the [WebUI Console](./webui)), backed by:
 
 ```yaml
 global:
@@ -17,9 +17,10 @@ global:
       enable: true
       user: admin
       password: change-me
+      webui: true
 ```
 
-Authentication is fail-closed: if the admin API is disabled, protected routes do not exist at all. Failed attempts are recorded in the audit log.
+Authentication is fail-closed: if the admin API is disabled, protected routes (and `/_nextbridge/ui/`) do not exist at all. Failed attempts are recorded in the audit log, and login attempts are rate-limited per IP (8 failures within 5 minutes returns `429`).
 
 ## Response format
 
@@ -56,6 +57,13 @@ Common status codes: `400` validation error, `401` authentication failure, `404`
 | `GET` | `/_nextbridge/metrics` | Prometheus text exposition |
 | `GET` | `/_nextbridge/rules` | Current rules plus file path and content hash |
 | `GET` | `/_nextbridge/config` | Current config, with sensitive values redacted |
+| `GET` | `/_nextbridge/summary` | Version, uptime, structured metrics, DB stats, and hot-reload key list |
+| `GET` | `/_nextbridge/platforms` | Registered platform capabilities, channel field hints, and config JSON Schemas |
+| `GET` | `/_nextbridge/logs` | Recent redacted in-memory log entries (`limit`, `level`, `source`) |
+| `GET` | `/_nextbridge/audit` | Recent audit log entries (newest first) |
+| `GET` | `/_nextbridge/bindings` | Query `/nb bind` user binding groups (`q` search filter) |
+| `GET` | `/_nextbridge/stream` | SSE live stream (`log`, `bridge.message`, `driver.*`, `plugin.*`) |
+| `GET` | `/_nextbridge/ui/` | Built-in shadcn/ui WebUI Console (when `plugins.admin.webui` is `true`) |
 
 ## Rules
 
@@ -67,20 +75,32 @@ Rules are stored in the rules file (`rules.yaml` / `rules.json` / `rules.toml`),
 | `PUT` | `/_nextbridge/admin/rules` | Replace the whole rules list (body `{"rules": [...]}`) |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | Merge the body into the rule with this id |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | Delete the rule with this id |
+| `POST` | `/_nextbridge/admin/rules/test` | Dry-run routing simulator: returns matched rules and rendered previews without sending |
 
 ### Optimistic concurrency
 
-To avoid clobbering an edit made outside the API, send the `sha256` you last read (from `GET /_nextbridge/rules`) as the `If-Match` header. If the file changed, the request fails with `409 conflict`. Pass `?force=true` to overwrite anyway.
+To avoid clobbering an edit made outside the API, send the `sha256` you last read (from `GET /_nextbridge/rules`) as either the `If-Match` header or `?expected_sha256=<sha>`. If the file changed, the request fails with `409 conflict`. Pass `?force=true` to overwrite anyway.
 
 ## Configuration
 
 | Method | Path | Description |
 |---|---|---|
-| `PATCH` | `/_nextbridge/admin/config` | Update hot-reloadable global keys |
+| `PATCH` | `/_nextbridge/admin/config` | Update hot-reloadable global keys (body is the key/value object, e.g. `{"command_prefix": "nb"}`) |
+| `GET` | `/_nextbridge/admin/config/raw` | Read the raw on-disk config file text (YAML / JSON / TOML) and hash |
+| `POST` | `/_nextbridge/admin/config/validate` | Validate `{"content": "..."}` without writing to disk |
+| `PUT` | `/_nextbridge/admin/config/raw` | Validate, back up, and atomically save the full raw config (optionally reloads and reports keys requiring restart) |
 
-Only these keys may be changed at runtime (body `{"keys": {"command_prefix": "nb"}}`); anything else returns `400 not_hot_reloadable` with the allowed set in `details`:
+`PATCH /_nextbridge/admin/config` only accepts these keys at runtime; anything else returns `400 not_hot_reloadable` with the allowed set in `details`:
 
 `command_prefix`, `strict_echo_match`, `fuzzy_mention_match`, `mention_notify_control`, `send_timeout`, `sanitize_nickname`.
+
+## Driver Configs & User Bindings
+
+| Method | Path | Description |
+|---|---|---|
+| `PUT` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | Create or update a driver instance config (passing `***` for secrets keeps existing values) and reload drivers |
+| `DELETE` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | Remove a driver instance config and stop it |
+| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | Remove a linked cross-platform user binding |
 
 ## Plugins
 

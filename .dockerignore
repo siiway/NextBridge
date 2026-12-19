@@ -32,6 +32,7 @@ Thumbs.db
 
 # Documentation
 docs/
+webui/
 *.md
 !README.md
 

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var _t = localStorage.getItem('nb-theme');
+        var _meta = document.querySelector('meta[name="color-scheme"]');
+        if (_t === 'light' || _t === 'dark') {
+          if (_meta) _meta.content = _t;
+          document.documentElement.classList.toggle('dark', _t === 'dark');
+        } else {
+          if (_meta) _meta.content = 'light dark';
+          var _prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', _prefersDark);
+        }
+      } catch (e) {}
+    </script>
+    <title>NextBridge Console</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="./assets/nextbridge-BRxxosBe.svg"
+    />
+    <script type="module" crossorigin src="./assets/index-CnUME5M0.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/base-ui-dqDzE0wD.js">
+    <link rel="modulepreload" crossorigin href="./assets/recharts-DklB4Zuo.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-aYNjCC-p.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

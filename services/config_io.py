@@ -95,14 +95,15 @@ def _atomic_write(path: Path, payload: bytes) -> None:
         except OSError:
             pass
         raise
-    try:
-        dfd = os.open(str(path.parent), os.O_DIRECTORY)
+    if hasattr(os, "O_DIRECTORY"):
         try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+            dfd = os.open(str(path.parent), os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
 
 
 def backup_file(path: Path) -> Path | None:
