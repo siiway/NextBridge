@@ -86,6 +86,9 @@
     --sidebar-ring: oklch(0.708 0 0);
     --status-healthy: oklch(0.596 0.145 163.225);
     --status-warning: oklch(0.769 0.188 70.08);
+    --scrollbar-thumb: oklch(0.66 0 0);
+    --scrollbar-thumb-hover: oklch(0.50 0 0);
+    --scrollbar-track: transparent;
     color-scheme: light dark;
 }
 
@@ -131,6 +134,9 @@
     --sidebar-ring: oklch(0.556 0 0);
     --status-healthy: oklch(0.696 0.17 162.48);
     --status-warning: oklch(0.828 0.189 84.429);
+    --scrollbar-thumb: oklch(0.46 0 0);
+    --scrollbar-thumb-hover: oklch(0.60 0 0);
+    --scrollbar-track: transparent;
 }
 
 @layer base {
@@ -142,7 +148,56 @@
     }
   html {
     @apply font-sans;
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
+}
+
+.nb-scroll-stable {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.cm-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  html,
+  .nb-scroll-stable,
+  .cm-scroller {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  .nb-scroll-stable::-webkit-scrollbar,
+  .cm-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  html::-webkit-scrollbar-track,
+  .nb-scroll-stable::-webkit-scrollbar-track,
+  .cm-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  html::-webkit-scrollbar-thumb,
+  .nb-scroll-stable::-webkit-scrollbar-thumb,
+  .cm-scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  html::-webkit-scrollbar-thumb:hover,
+  .nb-scroll-stable::-webkit-scrollbar-thumb:hover,
+  .cm-scroller::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

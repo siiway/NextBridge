@@ -309,6 +309,13 @@ export const zh: Dict = {
   badgeRestart: "需重启",
   badgeHot: "可热重载",
 
+  // Code editor
+  editorWrap: "自动换行",
+  editorCopy: "复制代码",
+  editorValid: "语法有效",
+  editorSyntaxError: "语法错误",
+  syntaxInvalid: "配置语法无效，请检查提示后重试",
+
   // Common
   save: "保存",
   close: "关闭",
@@ -621,6 +628,12 @@ export const en: Dict = {
   refDesc: "Expand any section to review reload behavior and common gotchas",
   badgeRestart: "Restart required",
   badgeHot: "Hot-reloadable",
+
+  editorWrap: "Wrap lines",
+  editorCopy: "Copy code",
+  editorValid: "Valid syntax",
+  editorSyntaxError: "Syntax error",
+  syntaxInvalid: "Invalid syntax; please fix the highlighted errors",
 
   save: "Save",
   close: "Close",

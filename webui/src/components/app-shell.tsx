@@ -221,7 +221,7 @@ export function AppShell({
   const renderNavContent = (isCollapsed: boolean, isMobileDrawer = false) => (
     <nav
       aria-label={t("navLabel")}
-      className="flex flex-1 flex-col gap-4 overflow-y-auto px-2.5 py-4"
+      className="nb-scroll-stable flex flex-1 flex-col gap-4 overflow-y-auto px-2.5 py-4"
     >
       {navGroups.map((group, gIdx) => (
         <div key={group.labelKey} className="flex flex-col gap-1">

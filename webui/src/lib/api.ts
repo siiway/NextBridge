@@ -120,7 +120,12 @@ export const api = {
   getPlatforms: () => request<{ platforms: PlatformInfo[] }>("/platforms"),
 
   getRules: () =>
-    request<{ rules: RuleObject[]; path: string | null; sha256: string | null }>("/rules"),
+    request<{
+      rules: RuleObject[];
+      path: string | null;
+      format?: string | null;
+      sha256: string | null;
+    }>("/rules"),
 
   createRule: (
     rule: RuleObject,
@@ -135,13 +140,13 @@ export const api = {
 
   updateRule: (
     ruleId: string,
-    patch: RuleObject,
+    rule: RuleObject,
     opts?: { expectedSha?: string | null; force?: boolean },
   ) => {
     const { qs, headers } = buildIfMatch(opts);
     return request<{ rules: number; backup: string | null; sha256: string | null }>(
       `/admin/rules/${encodeURIComponent(ruleId)}${qs}`,
-      { method: "PATCH", headers, body: JSON.stringify(patch) },
+      { method: "PUT", headers, body: JSON.stringify(rule) },
     );
   },
 
@@ -170,9 +175,12 @@ export const api = {
     }),
 
   getConfig: () =>
-    request<{ config: Record<string, unknown>; path: string | null; sha256: string | null }>(
-      "/config",
-    ),
+    request<{
+      config: Record<string, unknown>;
+      path: string | null;
+      format?: string | null;
+      sha256: string | null;
+    }>("/config"),
 
   patchConfig: (
     patch: Record<string, unknown>,

@@ -307,7 +307,7 @@ export function ActivityView({
               ref={logContainerRef}
               role="log"
               aria-live="off"
-              className="h-[520px] overflow-y-auto bg-muted/20 p-3 font-mono text-xs leading-relaxed"
+              className="nb-scroll-stable h-[520px] overflow-y-auto bg-muted/20 p-3 font-mono text-xs leading-relaxed"
             >
               {filteredLogs.length === 0 ? (
                 <div className="flex h-full items-center justify-center text-muted-foreground">

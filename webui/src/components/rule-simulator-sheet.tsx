@@ -170,7 +170,7 @@ export function RuleSimulatorSheet({
           <SheetDescription>{t("simDesc")}</SheetDescription>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+        <div className="nb-scroll-stable flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
           {prefillOptions.length > 0 && (
             <Field>
               <FieldLabel>{t("simPrefill")}</FieldLabel>

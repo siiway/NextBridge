@@ -1,6 +1,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { api, setUnauthorizedHandler } from "@/lib/api";
+import { normalizeConfigFormat } from "@/lib/config-format";
 import { liveStream, type StreamState } from "@/lib/sse";
 import type {
   AppDataSnapshot,
@@ -33,9 +34,11 @@ const EMPTY_SNAPSHOT: AppDataSnapshot = {
   platforms: [],
   rules: [],
   rulesPath: null,
+  rulesFormat: "json",
   rulesSha: null,
   config: {},
   configPath: null,
+  configFormat: "yaml",
   configSha: null,
 };
 
@@ -76,9 +79,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         platforms: platforms.platforms,
         rules: rules.rules,
         rulesPath: rules.path,
+        rulesFormat: normalizeConfigFormat(rules.format, rules.path),
         rulesSha: rules.sha256,
         config: config.config,
         configPath: config.path,
+        configFormat: normalizeConfigFormat(config.format, config.path),
         configSha: config.sha256,
       });
     } catch (err) {

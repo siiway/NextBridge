@@ -1,3 +1,7 @@
+import type { ConfigFormat } from "./config-format";
+
+export type { ConfigFormat };
+
 export type Lang = "zh" | "en";
 
 export type RouteId = "overview" | "rules" | "runtime" | "activity" | "settings";
@@ -186,9 +190,11 @@ export interface AppDataSnapshot {
   platforms: PlatformInfo[];
   rules: RuleObject[];
   rulesPath: string | null;
+  rulesFormat: ConfigFormat;
   rulesSha: string | null;
   config: Record<string, unknown>;
   configPath: string | null;
+  configFormat: ConfigFormat;
   configSha: string | null;
 }
 

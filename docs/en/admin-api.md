@@ -55,8 +55,8 @@ Common status codes: `400` validation error, `401` authentication failure, `404`
 | `GET` | `/_nextbridge/drivers` | Driver instance status |
 | `GET` | `/_nextbridge/plugins` | Plugin status |
 | `GET` | `/_nextbridge/metrics` | Prometheus text exposition |
-| `GET` | `/_nextbridge/rules` | Current rules plus file path and content hash |
-| `GET` | `/_nextbridge/config` | Current config, with sensitive values redacted |
+| `GET` | `/_nextbridge/rules` | Current rules plus file path, format (`json` / `yaml` / `toml`), and content hash |
+| `GET` | `/_nextbridge/config` | Current config plus file path and format (`json` / `yaml` / `toml`), with sensitive values redacted |
 | `GET` | `/_nextbridge/summary` | Version, uptime, structured metrics, DB stats, and hot-reload key list |
 | `GET` | `/_nextbridge/platforms` | Registered platform capabilities, channel field hints, and config JSON Schemas |
 | `GET` | `/_nextbridge/logs` | Recent redacted in-memory log entries (`limit`, `level`, `source`) |
@@ -73,6 +73,7 @@ Rules are stored in the rules file (`rules.yaml` / `rules.json` / `rules.toml`),
 |---|---|---|
 | `POST` | `/_nextbridge/admin/rules` | Append a single rule (body is one rule object) |
 | `PUT` | `/_nextbridge/admin/rules` | Replace the whole rules list (body `{"rules": [...]}`) |
+| `PUT` | `/_nextbridge/admin/rules/{id}` | Replace the rule with this id (drops omitted optional keys while preserving YAML rule comments) |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | Merge the body into the rule with this id |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | Delete the rule with this id |
 | `POST` | `/_nextbridge/admin/rules/test` | Dry-run routing simulator: returns matched rules and rendered previews without sending |

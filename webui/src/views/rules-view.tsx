@@ -375,6 +375,7 @@ export function RulesView({
         isNew={editorIsNew}
         rule={editingRule}
         rulesSha={data.rulesSha}
+        rulesFormat={data.rulesFormat}
         drivers={data.drivers}
         platforms={data.platforms}
         onOpenChange={setEditorOpen}

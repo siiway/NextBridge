@@ -11,6 +11,7 @@ import {
   SunIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CodeEditor } from "@/components/code-editor";
 import { ConfigHelpPopover, DocsLinkButton } from "@/components/config-help";
 import {
   Accordion,
@@ -43,12 +44,12 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
 import { api, ApiError } from "@/lib/api";
+import { normalizeConfigFormat } from "@/lib/config-format";
 import { HOT_CONFIG_DOCS, RAW_CONFIG_SECTIONS } from "@/lib/docs-catalog";
 import type { Lang, ThemeMode } from "@/lib/types";
 
@@ -68,7 +69,7 @@ export function SettingsView() {
   const [savingHot, setSavingHot] = React.useState(false);
 
   const [rawContent, setRawContent] = React.useState("");
-  const [rawFormat, setRawFormat] = React.useState("yaml");
+  const [rawFormat, setRawFormat] = React.useState<string>(() => data.configFormat);
   const [rawPath, setRawPath] = React.useState("");
   const [rawSha, setRawSha] = React.useState<string | null>(null);
   const [rawBusy, setRawBusy] = React.useState(false);
@@ -430,12 +431,13 @@ export function SettingsView() {
                 </Alert>
               )}
 
-              <Textarea
-                rows={18}
-                spellCheck={false}
-                className="font-mono text-xs leading-relaxed"
+              <CodeEditor
                 value={rawContent}
-                onChange={(e) => setRawContent(e.target.value)}
+                onChange={setRawContent}
+                language={normalizeConfigFormat(rawFormat, rawPath)}
+                minHeight="420px"
+                maxHeight="680px"
+                ariaLabel={t("rawConfigTitle")}
               />
             </CardContent>
 

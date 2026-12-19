@@ -483,6 +483,7 @@ export function RuntimeView({
         instanceId={editorInstId}
         initialConfig={editorInitial}
         configSha={data.configSha}
+        configFormat={data.configFormat}
         platforms={data.platforms}
         onOpenChange={setEditorOpen}
         onSaved={refreshAll}

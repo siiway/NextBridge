@@ -13,6 +13,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CodeEditor } from "@/components/code-editor";
 import {
   ConfigHelpPopover,
   DocsLinkButton,
@@ -70,6 +71,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/context/i18n-context";
 import { api, ApiError } from "@/lib/api";
+import {
+  parseConfig,
+  stringifyConfig,
+  type ConfigFormat,
+} from "@/lib/config-format";
 import { getPlatformDoc, RULE_TEMPLATE_VARS } from "@/lib/docs-catalog";
 import type {
   DriverStatus,
@@ -400,6 +406,7 @@ export function RuleEditorSheet({
   isNew,
   rule,
   rulesSha,
+  rulesFormat = "json",
   drivers,
   platforms,
   onOpenChange,
@@ -409,6 +416,7 @@ export function RuleEditorSheet({
   isNew: boolean;
   rule: RuleObject | null;
   rulesSha: string | null;
+  rulesFormat?: ConfigFormat;
   drivers: Record<string, DriverStatus>;
   platforms: PlatformInfo[];
   onOpenChange: (open: boolean) => void;
@@ -429,7 +437,7 @@ export function RuleEditorSheet({
   const [webhookAvatar, setWebhookAvatar] = React.useState("");
   const [webhookMsgFormat, setWebhookMsgFormat] = React.useState("");
   const [botMsgFormat, setBotMsgFormat] = React.useState("");
-  const [rawJson, setRawJson] = React.useState("{}");
+  const [rawCode, setRawCode] = React.useState(() => stringifyConfig({}, rulesFormat));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [conflict, setConflict] = React.useState(false);
@@ -625,7 +633,7 @@ export function RuleEditorSheet({
         setWebhookAvatar("");
         setWebhookMsgFormat("");
         setBotMsgFormat("");
-        setRawJson("{}");
+        setRawCode(stringifyConfig({}, rulesFormat));
         return;
       }
 
@@ -642,9 +650,9 @@ export function RuleEditorSheet({
       setWebhookAvatar(String(r.msg?.webhook_avatar ?? ""));
       setWebhookMsgFormat(String(r.msg?.webhook_msg_format ?? ""));
       setBotMsgFormat(String(r.msg?.bot_msg_format ?? ""));
-      setRawJson(JSON.stringify(r, null, 2));
+      setRawCode(stringifyConfig(r, rulesFormat));
     },
-    [drivers, defaultFieldsFor, mapToRows],
+    [drivers, defaultFieldsFor, mapToRows, rulesFormat],
   );
 
   React.useEffect(() => {
@@ -655,16 +663,15 @@ export function RuleEditorSheet({
     if (next !== "visual" && next !== "json") return;
     if (next === mode) return;
     if (next === "json") {
-      setRawJson(JSON.stringify(buildRuleObject(), null, 2));
+      setRawCode(stringifyConfig(buildRuleObject(), rulesFormat));
       setError("");
     } else {
-      try {
-        const parsed = JSON.parse(rawJson) as RuleObject;
-        hydrate(parsed);
-      } catch {
-        setError(t("jsonInvalid"));
+      const parsed = parseConfig(rawCode, rulesFormat);
+      if (!parsed.ok) {
+        setError(`${t("syntaxInvalid")}: ${parsed.message}`);
         return;
       }
+      hydrate(parsed.value as RuleObject);
     }
     setMode(next);
   }
@@ -674,12 +681,12 @@ export function RuleEditorSheet({
     setConflict(false);
     let payload: RuleObject;
     if (mode === "json") {
-      try {
-        payload = JSON.parse(rawJson) as RuleObject;
-      } catch {
-        setError(t("jsonInvalid"));
+      const parsed = parseConfig(rawCode, rulesFormat);
+      if (!parsed.ok) {
+        setError(`${t("syntaxInvalid")}: ${parsed.message}`);
         return;
       }
+      payload = parsed.value as RuleObject;
     } else {
       payload = buildRuleObject();
     }
@@ -784,7 +791,7 @@ export function RuleEditorSheet({
           </div>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="nb-scroll-stable flex-1 overflow-y-auto px-6 py-5">
           <Tabs value={mode} onValueChange={handleModeChange} className="gap-5">
             <TabsList>
               <TabsTrigger value="visual">
@@ -793,7 +800,7 @@ export function RuleEditorSheet({
               </TabsTrigger>
               <TabsTrigger value="json">
                 <CodeIcon data-icon="inline-start" />
-                {t("modeJson")}
+                {rulesFormat.toUpperCase()}
               </TabsTrigger>
             </TabsList>
 
@@ -831,12 +838,13 @@ export function RuleEditorSheet({
             )}
 
             <TabsContent value="json">
-              <Textarea
-                rows={22}
-                spellCheck={false}
-                className="font-mono text-xs leading-relaxed"
-                value={rawJson}
-                onChange={(e) => setRawJson(e.target.value)}
+              <CodeEditor
+                value={rawCode}
+                onChange={setRawCode}
+                language={rulesFormat}
+                minHeight="400px"
+                maxHeight="600px"
+                ariaLabel={`${rulesFormat.toUpperCase()} editor`}
               />
             </TabsContent>
 

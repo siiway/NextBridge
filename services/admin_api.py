@@ -376,7 +376,20 @@ def build_admin_app(
         engine = _engine()
         async with engine.lock:
             rules = engine.parse_rules(data)
-            data["rules"] = rules
+            if (
+                path.suffix.lower() in {".yaml", ".yml"}
+                and isinstance(data.get("rules"), list)
+                and len(data["rules"]) == len(rules)
+            ):
+                existing_list = data["rules"]
+                for idx, norm in enumerate(rules):
+                    cur = existing_list[idx]
+                    if isinstance(cur, dict):
+                        cur["id"] = norm["id"]
+                    else:
+                        existing_list[idx] = norm
+            else:
+                data["rules"] = rules
             backup_path = config_io.backup_file(path)
             _write_structured(data, path, backup=False)
             engine.apply_rules(rules)
@@ -695,6 +708,7 @@ def build_admin_app(
             {
                 "rules": rules,
                 "path": str(path) if path else None,
+                "format": config_format_for_path(path) if path else None,
                 "sha256": config_io.file_sha256(path) if path else None,
             }
         )
@@ -708,6 +722,7 @@ def build_admin_app(
             {
                 "config": _redact(raw, sensitive),
                 "path": str(engine.config_path),
+                "format": config_format_for_path(engine.config_path),
                 "sha256": config_io.file_sha256(engine.config_path),
             }
         )
@@ -748,6 +763,49 @@ def build_admin_app(
         data["rules"] = rules
         return await _commit_rules(
             data, path, event="rule.replace", actor=actor, request=request
+        )
+
+    @app.put("/admin/rules/{rule_id}")
+    async def _replace_rule(
+        request: Request,
+        rule_id: str,
+        rule: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        data, path = _load_rules()
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
+        if not isinstance(rule, dict):
+            raise AdminError("Rule must be an object", code="invalid_body")
+        target_idx = None
+        for idx, existing in enumerate(data["rules"]):
+            if isinstance(existing, dict) and str(existing.get("id", "")) == rule_id:
+                target_idx = idx
+                break
+        if target_idx is None:
+            raise AdminError(
+                f"Unknown rule: {rule_id}", status=404, code="rule_not_found"
+            )
+        target = data["rules"][target_idx]
+        before = dict(target)
+        new_rule = {**rule, "id": rule_id}
+        if path.suffix.lower() in {".yaml", ".yml"} and isinstance(target, dict):
+            for key in list(target.keys()):
+                if key not in new_rule:
+                    del target[key]
+            for key, value in new_rule.items():
+                target[key] = value
+        else:
+            data["rules"][target_idx] = new_rule
+        return await _commit_rules(
+            data,
+            path,
+            event="rule.update",
+            actor=actor,
+            request=request,
+            target=rule_id,
+            before=before,
         )
 
     @app.patch("/admin/rules/{rule_id}")

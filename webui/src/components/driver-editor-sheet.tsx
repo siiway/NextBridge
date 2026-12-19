@@ -10,6 +10,7 @@ import {
   GlobeIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CodeEditor } from "@/components/code-editor";
 import {
   ConfigHelpPopover,
   DocsLinkButton,
@@ -57,9 +58,13 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/context/i18n-context";
 import { api } from "@/lib/api";
+import {
+  parseConfig,
+  stringifyConfig,
+  type ConfigFormat,
+} from "@/lib/config-format";
 import { getFieldDoc, getPlatformDoc } from "@/lib/docs-catalog";
 import type { PlatformInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -305,21 +310,21 @@ function DriverFieldControl({
     return (
       <Field data-invalid={jsonErr || undefined}>
         {labelRow}
-        <Textarea
-          id={`drv-${field.key}`}
-          rows={3}
-          spellCheck={false}
-          aria-invalid={jsonErr || undefined}
-          className="font-mono text-xs"
+        <CodeEditor
           value={jsonText}
-          onChange={(e) => {
-            const raw = e.target.value;
+          language="json"
+          compact
+          allowAnyRoot
+          minHeight="96px"
+          maxHeight="220px"
+          ariaLabel={labelText}
+          onChange={(raw) => {
             setJsonText(raw);
-            try {
-              const parsed = JSON.parse(raw);
+            const res = parseConfig(raw, "json", { allowAnyRoot: true });
+            if (res.ok) {
               setJsonErr(false);
-              onChange(parsed);
-            } catch {
+              onChange(res.value);
+            } else {
               setJsonErr(true);
             }
           }}
@@ -385,6 +390,7 @@ export function DriverEditorSheet({
   instanceId,
   initialConfig,
   configSha,
+  configFormat = "yaml",
   platforms,
   onOpenChange,
   onSaved,
@@ -395,6 +401,7 @@ export function DriverEditorSheet({
   instanceId: string;
   initialConfig: Record<string, unknown> | null;
   configSha: string | null;
+  configFormat?: ConfigFormat;
   platforms: PlatformInfo[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void>;
@@ -404,7 +411,7 @@ export function DriverEditorSheet({
   const [instId, setInstId] = React.useState("");
   const [values, setValues] = React.useState<Record<string, unknown>>({});
   const [mode, setMode] = React.useState<"visual" | "json">("visual");
-  const [rawJson, setRawJson] = React.useState("{}");
+  const [rawCode, setRawCode] = React.useState(() => stringifyConfig({}, configFormat));
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -418,9 +425,9 @@ export function DriverEditorSheet({
       setInstId(instanceId || "");
       const init = { ...(initialConfig || {}) };
       setValues(init);
-      setRawJson(JSON.stringify(init, null, 2));
+      setRawCode(stringifyConfig(init, configFormat));
     }
-  }, [open, platform, instanceId, initialConfig, platforms]);
+  }, [open, platform, instanceId, initialConfig, platforms, configFormat]);
 
   const platformOptions = React.useMemo<SmartComboOption[]>(
     () =>
@@ -452,16 +459,16 @@ export function DriverEditorSheet({
     if (next !== "visual" && next !== "json") return;
     if (next === mode) return;
     if (next === "json") {
-      setRawJson(JSON.stringify(values, null, 2));
+      setRawCode(stringifyConfig(values, configFormat));
       setError("");
     } else {
-      try {
-        setValues(JSON.parse(rawJson) as Record<string, unknown>);
-        setError("");
-      } catch {
-        setError(t("jsonInvalid"));
+      const parsed = parseConfig(rawCode, configFormat);
+      if (!parsed.ok) {
+        setError(`${t("syntaxInvalid")}: ${parsed.message}`);
         return;
       }
+      setValues(parsed.value as Record<string, unknown>);
+      setError("");
     }
     setMode(next);
   }
@@ -475,12 +482,12 @@ export function DriverEditorSheet({
     }
     let payload: Record<string, unknown>;
     if (mode === "json") {
-      try {
-        payload = JSON.parse(rawJson) as Record<string, unknown>;
-      } catch {
-        setError(t("jsonInvalid"));
+      const parsed = parseConfig(rawCode, configFormat);
+      if (!parsed.ok) {
+        setError(`${t("syntaxInvalid")}: ${parsed.message}`);
         return;
       }
+      payload = parsed.value as Record<string, unknown>;
     } else {
       payload = {};
       for (const [k, v] of Object.entries(values)) {
@@ -524,7 +531,7 @@ export function DriverEditorSheet({
           </div>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+        <div className="nb-scroll-stable flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
           {error && (
             <Alert variant="destructive">
               <AlertCircleIcon />
@@ -545,7 +552,7 @@ export function DriverEditorSheet({
                   if (nextPlat) {
                     setSelectedPlatform(nextPlat);
                     setValues({});
-                    setRawJson("{}");
+                    setRawCode(stringifyConfig({}, configFormat));
                   }
                 }}
               />
@@ -601,33 +608,34 @@ export function DriverEditorSheet({
               </TabsTrigger>
               <TabsTrigger value="json">
                 <CodeIcon data-icon="inline-start" />
-                {t("modeJson")}
+                {configFormat.toUpperCase()}
               </TabsTrigger>
             </TabsList>
 
             <TabsContent value="json">
-              <Textarea
-                rows={16}
-                spellCheck={false}
-                className="font-mono text-xs leading-relaxed"
-                value={rawJson}
-                onChange={(e) => setRawJson(e.target.value)}
+              <CodeEditor
+                value={rawCode}
+                onChange={setRawCode}
+                language={configFormat}
+                minHeight="340px"
+                maxHeight="560px"
+                ariaLabel={`${configFormat.toUpperCase()} editor`}
               />
             </TabsContent>
 
             <TabsContent value="visual" className="flex flex-col gap-5">
               {allFields.length === 0 ? (
-                <Textarea
-                  rows={12}
-                  spellCheck={false}
-                  className="font-mono text-xs"
-                  value={rawJson}
-                  onChange={(e) => {
-                    setRawJson(e.target.value);
-                    try {
-                      setValues(JSON.parse(e.target.value) as Record<string, unknown>);
-                    } catch {
-                      // ignore intermediate input
+                <CodeEditor
+                  value={rawCode}
+                  language={configFormat}
+                  minHeight="260px"
+                  maxHeight="520px"
+                  ariaLabel={`${configFormat.toUpperCase()} editor`}
+                  onChange={(next) => {
+                    setRawCode(next);
+                    const parsed = parseConfig(next, configFormat);
+                    if (parsed.ok) {
+                      setValues(parsed.value as Record<string, unknown>);
                     }
                   }}
                 />

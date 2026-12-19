@@ -55,8 +55,8 @@ global:
 | `GET` | `/_nextbridge/drivers` | 驱动器实例状态 |
 | `GET` | `/_nextbridge/plugins` | 插件状态 |
 | `GET` | `/_nextbridge/metrics` | Prometheus 文本格式指标 |
-| `GET` | `/_nextbridge/rules` | 当前规则及文件路径、内容哈希 |
-| `GET` | `/_nextbridge/config` | 当前配置，敏感值已脱敏 |
+| `GET` | `/_nextbridge/rules` | 当前规则及文件路径、格式（`json` / `yaml` / `toml`）、内容哈希 |
+| `GET` | `/_nextbridge/config` | 当前配置及文件路径、格式（`json` / `yaml` / `toml`），敏感值已脱敏 |
 | `GET` | `/_nextbridge/summary` | 运行版本、时长、结构化指标、数据库统计与热更新键列表 |
 | `GET` | `/_nextbridge/platforms` | 已注册平台能力、频道字段提示与配置 JSON Schema |
 | `GET` | `/_nextbridge/logs` | 最近已脱敏的内存日志记录（支持 `limit`、`level`、`source`） |
@@ -73,6 +73,7 @@ global:
 |---|---|---|
 | `POST` | `/_nextbridge/admin/rules` | 追加单条规则（请求体为一个规则对象） |
 | `PUT` | `/_nextbridge/admin/rules` | 替换整个规则列表（请求体 `{"rules": [...]}`） |
+| `PUT` | `/_nextbridge/admin/rules/{id}` | 完整替换指定 id 的规则（移除未包含的旧可选字段，保留 YAML 规则注释） |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | 将请求体合并进指定 id 的规则 |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | 删除指定 id 的规则 |
 | `POST` | `/_nextbridge/admin/rules/test` | 路由试跑器（Dry-Run）：不真发消息，返回命中规则与渲染预览 |

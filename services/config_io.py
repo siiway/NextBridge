@@ -62,6 +62,15 @@ def load_config(path: Path) -> dict[str, Any]:
         return json.load(f)
 
 
+def _strip_none_for_toml(obj: Any) -> Any:
+    """Recursively remove ``None`` entries because TOML has no null type."""
+    if isinstance(obj, dict):
+        return {k: _strip_none_for_toml(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_none_for_toml(item) for item in obj if item is not None]
+    return obj
+
+
 def _serialize(data: dict[str, Any], ext: str) -> bytes:
     """Serialize *data* to bytes according to the file extension."""
     if ext in _YAML_EXTS:
@@ -73,7 +82,7 @@ def _serialize(data: dict[str, Any], ext: str) -> bytes:
     if ext in _TOML_EXTS:
         import tomli_w
 
-        return tomli_w.dumps(data).encode("utf-8")
+        return tomli_w.dumps(_strip_none_for_toml(data)).encode("utf-8")
     return json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
 
 

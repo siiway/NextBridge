@@ -479,3 +479,187 @@ async def test_sse_stream_emits_connected_event(env):
     assert status_code == 200
     assert "text/event-stream" in content_type
     assert first_chunk.startswith(b"event: connected")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fmt,ext", [("json", ".json"), ("yaml", ".yaml"), ("toml", ".toml")]
+)
+async def test_multiformat_config_and_rules_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str, ext: str
+):
+    config_path = tmp_path / f"config{ext}"
+    rules_path = tmp_path / f"rules{ext}"
+
+    initial_cfg = {
+        "global": {
+            "command_prefix": "nb",
+            "plugins": {
+                "admin": {"enable": True, "user": "admin", "password": "secret"}
+            },
+        },
+        "fakedrv": {"drv1": {"ws_url": "ws://127.0.0.1:3001", "ws_token": "tok1"}},
+    }
+    initial_rules = {
+        "rules": [
+            {
+                "id": "r_keep",
+                "type": "forward",
+                "from": {"drv1": {"group_id": "1"}},
+                "to": {"drv1": {"group_id": "2"}},
+            },
+            {
+                "id": "r_edit",
+                "type": "connect",
+                "channels": {
+                    "drv1": {"group_id": "10"},
+                    "drv2": {"group_id": "20"},
+                },
+                "match": {"keywords": ["ping"]},
+            },
+        ]
+    }
+
+    if ext == ".yaml":
+        config_path.write_text(
+            "# top config comment\n"
+            "global:\n"
+            "  command_prefix: nb # inline global\n"
+            "  plugins:\n"
+            "    admin:\n"
+            "      enable: true\n"
+            "      user: admin\n"
+            "      password: secret\n"
+            "fakedrv:\n"
+            "  drv1:\n"
+            "    ws_url: ws://127.0.0.1:3001\n"
+            "    ws_token: tok1\n",
+            encoding="utf-8",
+        )
+        rules_path.write_text(
+            "# top rules comment\n"
+            "rules:\n"
+            "  - id: r_keep # keep sibling comment\n"
+            "    type: forward\n"
+            "    from:\n"
+            "      drv1:\n"
+            "        group_id: '1'\n"
+            "    to:\n"
+            "      drv1:\n"
+            "        group_id: '2'\n"
+            "  - id: r_edit\n"
+            "    type: connect\n"
+            "    channels:\n"
+            "      drv1:\n"
+            "        group_id: '10'\n"
+            "      drv2:\n"
+            "        group_id: '20'\n"
+            "    match:\n"
+            "      keywords:\n"
+            "        - ping\n",
+            encoding="utf-8",
+        )
+    else:
+        config_io.save_config(initial_cfg, config_path)
+        config_io.save_config(initial_rules, rules_path)
+
+    monkeypatch.setattr("services.reload.config_io.find_rules", lambda _d: rules_path)
+
+    bridge = Bridge()
+    bridge.apply_rules(config_io.load_config(rules_path)["rules"])
+    dm: Any = FakeDriverManager()
+    engine = ReloadEngine(bridge, config_path=config_path, driver_manager=dm)
+    engine.seed()
+
+    class OptionalFieldDriverConfig(BaseModel):
+        ws_url: str = "ws://127.0.0.1:3001"
+        ws_token: str = ""
+        proxy: str | None = None
+
+    register("fakedrv", OptionalFieldDriverConfig, FakeDriver)
+    try:
+        app = build_admin_app(
+            version="0.4.0",
+            bridge=bridge,
+            driver_manager=dm,
+            plugin_manager=FakePluginManager(),  # type: ignore[arg-type]
+            reload_engine=engine,
+            metrics=MetricsCollector(),
+            event_bus=EventBus(),
+            admin_enabled=True,
+            admin_user="admin",
+            admin_password="secret",
+            webui_enabled=False,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            auth=("admin", "secret"),
+        ) as client:
+            cfg_res = (await client.get("/config")).json()["data"]
+            assert cfg_res["format"] == fmt
+
+            rules_res = (await client.get("/rules")).json()["data"]
+            assert rules_res["format"] == fmt
+
+            raw_res = (await client.get("/admin/config/raw")).json()["data"]
+            assert raw_res["format"] == fmt
+            val_res = await client.post(
+                "/admin/config/validate", json={"content": raw_res["content"]}
+            )
+            assert val_res.status_code == 200, val_res.text
+
+            put_raw = await client.put(
+                "/admin/config/raw",
+                json={"content": raw_res["content"], "apply_reload": True},
+                headers={"If-Match": f'"{raw_res["sha256"]}"'},
+            )
+            assert put_raw.status_code == 200, put_raw.text
+
+            patch_res = await client.patch("/admin/config", json={"send_timeout": 4.5})
+            assert patch_res.status_code == 200, patch_res.text
+
+            # TOML must not crash when optional fields are null/None
+            drv_res = await client.put(
+                "/admin/drivers/fakedrv/fk_none",
+                json={
+                    "config": {
+                        "ws_url": "ws://127.0.0.1:4099",
+                        "ws_token": "tok-none",
+                        "proxy": None,
+                    }
+                },
+            )
+            assert drv_res.status_code == 200, drv_res.text
+
+            # PUT /admin/rules/{id} replaces entire rule and strips None for TOML
+            replace_res = await client.put(
+                "/admin/rules/r_edit",
+                json={
+                    "id": "r_edit",
+                    "type": "forward",
+                    "from": {"drv1": {"group_id": "10"}},
+                    "to": {"drv2": {"group_id": "20"}},
+                    "match": None,
+                },
+            )
+            assert replace_res.status_code == 200, replace_res.text
+
+            disk_cfg = config_io.load_config(config_path)
+            assert disk_cfg["global"]["send_timeout"] == 4.5
+            assert disk_cfg["fakedrv"]["fk_none"]["ws_url"] == "ws://127.0.0.1:4099"
+
+            disk_rules = config_io.load_config(rules_path)
+            by_id = {r["id"]: r for r in disk_rules["rules"]}
+            assert by_id["r_edit"]["type"] == "forward"
+            assert "channels" not in by_id["r_edit"]
+            assert by_id["r_edit"].get("match") is None
+
+            if ext == ".yaml":
+                assert "# top config comment" in config_path.read_text(encoding="utf-8")
+                assert "# inline global" in config_path.read_text(encoding="utf-8")
+                rules_txt = rules_path.read_text(encoding="utf-8")
+                assert "# top rules comment" in rules_txt
+                assert "# keep sibling comment" in rules_txt
+    finally:
+        unregister("fakedrv")
