@@ -1,0 +1,667 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import BaseModel
+
+from drivers.registry import register, unregister
+from services import audit, config_io, logger as nb_log
+from services.admin_api import build_admin_app
+from services.bridge import Bridge
+from services.db import init_db, msg_db
+from services.event_bus import EventBus
+from services.metrics import MetricsCollector
+from services.reload import ReloadEngine
+
+
+class FakeDriverConfig(BaseModel):
+    ws_url: str = "ws://127.0.0.1:3001"
+    ws_token: str = ""
+
+
+class FakeDriver:
+    def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+        pass
+
+
+class FakeDriverManager:
+    def __init__(self) -> None:
+        self.drivers: dict[str, object] = {}
+
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "qq_main": {
+                "platform": "qq",
+                "state": "RUNNING",
+                "health": "healthy",
+                "restart_count": 0,
+                "error": None,
+            }
+        }
+
+    async def restart_driver(self, _instance_id: str) -> None:
+        pass
+
+    async def reload_driver(self, _instance_id: str, _cfg: Any) -> None:
+        pass
+
+    async def add_driver(self, _platform: str, instance_id: str, _cfg: Any) -> None:
+        self.drivers[instance_id] = FakeDriver()
+
+    async def remove_driver(self, instance_id: str) -> None:
+        self.drivers.pop(instance_id, None)
+
+
+class FakePluginManager:
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "stats": {
+                "state": "ENABLED",
+                "version": "1.0.0",
+                "error": None,
+                "source": "builtin",
+            }
+        }
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from sqlalchemy import create_engine
+
+    db_engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    init_db(db_engine)
+
+    rules_path = tmp_path / "rules.yaml"
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        "# keep config comment\n"
+        "global:\n"
+        "  command_prefix: nb\n"
+        "  plugins:\n"
+        "    admin:\n"
+        "      enable: true\n"
+        "      user: admin\n"
+        "      password: secret-pass\n"
+        "qq:\n"
+        "  qq_main:\n"
+        "    ws_url: ws://127.0.0.1:3001\n"
+        "    ws_token: super-secret-token\n",
+        encoding="utf-8",
+    )
+    rules_path.write_text(
+        json.dumps(
+            {
+                "rules": [
+                    {
+                        "id": "bridge_connect",
+                        "type": "connect",
+                        "channels": {
+                            "qq_main": {"group_id": "100"},
+                            "dc_main": {"server_id": "1", "channel_id": "2"},
+                        },
+                        "msg": {
+                            "msg_format": '<richheader title="{user}" content="{platform}"/> {msg}'
+                        },
+                    },
+                    {
+                        "id": "deploy_only",
+                        "type": "forward",
+                        "from": {"qq_main": {"group_id": "100"}},
+                        "to": {"tg_main": {"chat_id": "-1001"}},
+                        "match": {"keywords": ["deploy"]},
+                        "msg": {"msg_format": "[{platform}] {user}: {msg}"},
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("services.reload.config_io.find_rules", lambda _d: rules_path)
+    audit.configure(str(tmp_path / "logs"))
+
+    bridge = Bridge()
+    bridge.load_sensitive_values(
+        {"qq": {"qq_main": {"ws_token": "super-secret-token"}}}
+    )
+    bridge.apply_rules(config_io.load_config(rules_path)["rules"])
+
+    async def _noop_send(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    bridge._senders["qq_main"] = ("qq", _noop_send)
+    bridge._senders["dc_main"] = ("discord", _noop_send)
+    bridge._senders["tg_main"] = ("telegram", _noop_send)
+
+    dm: Any = FakeDriverManager()
+    pm: Any = FakePluginManager()
+    dm.drivers["qq_main"] = FakeDriver()
+    engine = ReloadEngine(bridge, config_path=config_path, driver_manager=dm)
+    engine.seed()
+    metrics = MetricsCollector()
+    metrics.inc_message("qq", "qq_main", "recv")
+    metrics.inc_message("discord", "dc_main", "sent")
+    metrics.inc_rule_match("bridge_connect")
+    event_bus = EventBus()
+
+    register("fakedrv", FakeDriverConfig, FakeDriver)
+    try:
+        webui_dir = tmp_path / "ui"
+        webui_dir.mkdir()
+        (webui_dir / "index.html").write_text(
+            "<html><body>NextBridge UI</body></html>", encoding="utf-8"
+        )
+        (webui_dir / "assets").mkdir()
+        (webui_dir / "assets" / "app.js").write_text(
+            "console.log('ok')", encoding="utf-8"
+        )
+
+        app = build_admin_app(
+            version="0.4.0",
+            bridge=bridge,
+            driver_manager=dm,
+            plugin_manager=pm,
+            reload_engine=engine,
+            metrics=metrics,
+            event_bus=event_bus,
+            admin_enabled=True,
+            admin_user="admin",
+            admin_password="secret-pass",
+            webui_enabled=True,
+            webui_dir=webui_dir,
+        )
+        yield {
+            "app": app,
+            "bridge": bridge,
+            "engine": engine,
+            "rules_path": rules_path,
+            "config_path": config_path,
+            "dm": dm,
+            "event_bus": event_bus,
+        }
+    finally:
+        unregister("fakedrv")
+        audit.configure(None)
+        db_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_session_cookie_login_me_logout_and_basic_compat(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+    ) as client:
+        me_before = await client.get("/auth/me")
+        assert me_before.status_code == 200
+        assert me_before.json()["data"]["authenticated"] is False
+
+        # WebUI XHR 401 should NOT emit WWW-Authenticate header
+        unauth = await client.get(
+            "/summary", headers={"X-Requested-With": "NextBridge-WebUI"}
+        )
+        assert unauth.status_code == 401
+        assert "www-authenticate" not in {k.lower() for k in unauth.headers}
+
+        # Wrong password -> 401
+        bad = await client.post(
+            "/auth/login", json={"username": "admin", "password": "wrong"}
+        )
+        assert bad.status_code == 401
+
+        # Correct login sets HttpOnly session cookie
+        login = await client.post(
+            "/auth/login", json={"username": "admin", "password": "secret-pass"}
+        )
+        assert login.status_code == 200
+        set_cookie = login.headers.get("set-cookie", "").lower()
+        assert "nb_session=" in set_cookie
+        assert "httponly" in set_cookie
+
+        me_after = await client.get("/auth/me")
+        assert me_after.json()["data"]["authenticated"] is True
+        assert me_after.json()["data"]["method"] == "cookie"
+
+        summary = await client.get("/summary")
+        assert summary.status_code == 200
+        assert summary.json()["data"]["metrics"]["totals"]["recv"] == 1
+        assert summary.json()["data"]["metrics"]["totals"]["sent"] == 1
+        assert summary.json()["data"]["counts"]["rules"] == 2
+
+        logout = await client.post("/auth/logout")
+        assert logout.status_code == 200
+        me_gone = await client.get("/auth/me")
+        assert me_gone.json()["data"]["authenticated"] is False
+
+
+@pytest.mark.asyncio
+async def test_login_rate_limiting(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+    ) as client:
+        for _ in range(8):
+            r = await client.post(
+                "/auth/login", json={"username": "admin", "password": "nope"}
+            )
+            assert r.status_code == 401
+        blocked = await client.post(
+            "/auth/login", json={"username": "admin", "password": "secret-pass"}
+        )
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "rate_limited"
+
+
+@pytest.mark.asyncio
+async def test_if_match_conflict_guard(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        conflict = await client.post(
+            "/admin/rules",
+            json={"id": "r_bad", "type": "forward"},
+            headers={"If-Match": '"deadbeef"'},
+        )
+        assert conflict.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_dry_run_routing_simulator(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        resp = await client.post(
+            "/admin/rules/test",
+            json={
+                "instance_id": "qq_main",
+                "channel": {"group_id": "100"},
+                "user": "Alice",
+                "user_id": "42",
+                "text": "hello world",
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["matched_rules"] == 1
+        by_id = {r["rule_id"]: r for r in data["results"]}
+        assert by_id["bridge_connect"]["matched"] is True
+        assert by_id["bridge_connect"]["deliveries"][0]["target_instance"] == "dc_main"
+        assert (
+            by_id["bridge_connect"]["deliveries"][0]["rich_header"]["title"] == "Alice"
+        )
+        assert by_id["deploy_only"]["matched"] is False
+        assert by_id["deploy_only"]["reason"] == "keyword_mismatch"
+
+        # Test keyword match + sensitive blocking
+        resp2 = await client.post(
+            "/admin/rules/test",
+            json={
+                "instance_id": "qq_main",
+                "channel": {"group_id": "100"},
+                "user": "Bob",
+                "user_id": "99",
+                "text": "deploy super-secret-token",
+            },
+        )
+        by_id2 = {r["rule_id"]: r for r in resp2.json()["data"]["results"]}
+        assert by_id2["deploy_only"]["matched"] is True
+        assert by_id2["deploy_only"]["deliveries"][0]["blocked_sensitive"] is True
+
+
+@pytest.mark.asyncio
+async def test_logs_redact_secrets_and_audit_and_bindings(env):
+    nb_log.get_logger("test").info("leaky message super-secret-token")
+    msg_db().create_binding_code("CODE123", "qq_main", "u100")
+    msg_db().consume_binding_code("CODE123", "dc_main", "d200")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        logs = (await client.get("/logs?limit=50")).json()["data"]["logs"]
+        matching = [l for l in logs if "leaky message" in l["message"]]
+        assert matching
+        assert "super-secret-token" not in matching[-1]["message"]
+        assert "***" in matching[-1]["message"]
+
+        bindings = (await client.get("/bindings")).json()["data"]["bindings"]
+        assert len(bindings) == 1
+        assert len(bindings[0]["members"]) == 2
+
+        removed = await client.delete("/admin/bindings/qq_main/u100")
+        assert removed.status_code == 200
+        assert removed.json()["data"]["removed"] is True
+
+        audit_entries = (await client.get("/audit")).json()["data"]["entries"]
+        assert any(e["event"] == "binding.delete" for e in audit_entries)
+
+
+@pytest.mark.asyncio
+async def test_raw_config_validate_and_save_and_driver_upsert(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        raw_res = (await client.get("/admin/config/raw")).json()["data"]
+        assert raw_res["format"] == "yaml"
+        sha = raw_res["sha256"]
+
+        # Reject empty admin password when admin is enabled
+        bad_yaml = raw_res["content"].replace("password: secret-pass", "password: ''")
+        bad_val = await client.post(
+            "/admin/config/validate", json={"content": bad_yaml}
+        )
+        assert bad_val.status_code == 400
+
+        # Modify a non-hot-reloadable key (command_prefix stays, add log level)
+        updated_yaml = raw_res["content"].replace(
+            "command_prefix: nb", "command_prefix: mx"
+        )
+        put_res = await client.put(
+            "/admin/config/raw",
+            json={"content": updated_yaml, "apply_reload": True},
+            headers={"If-Match": f'"{sha}"'},
+        )
+        assert put_res.status_code == 200, put_res.text
+        assert put_res.json()["data"]["saved"] is True
+        assert env["bridge"].command_prefix == "mx"
+        assert env["config_path"].with_name("config.yaml.bak").is_file()
+
+        # Structured driver upsert preserves secret when "***" is passed
+        # Use registered fakedrv platform
+        add_drv = await client.put(
+            "/admin/drivers/fakedrv/fk1",
+            json={"config": {"ws_url": "ws://127.0.0.1:4001", "ws_token": "tok-123"}},
+        )
+        assert add_drv.status_code == 200, add_drv.text
+        upd_drv = await client.put(
+            "/admin/drivers/fakedrv/fk1",
+            json={"config": {"ws_url": "ws://127.0.0.1:4002", "ws_token": "***"}},
+        )
+        assert upd_drv.status_code == 200, upd_drv.text
+        disk = config_io.load_config(env["config_path"])
+        assert disk["fakedrv"]["fk1"]["ws_token"] == "tok-123"
+        assert disk["fakedrv"]["fk1"]["ws_url"] == "ws://127.0.0.1:4002"
+        assert "# keep config comment" in env["config_path"].read_text(encoding="utf-8")
+
+        del_drv = await client.delete("/admin/drivers/fakedrv/fk1")
+        assert del_drv.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_webui_static_serving_and_fail_closed(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+    ) as client:
+        redir = await client.get("/ui", follow_redirects=False)
+        assert redir.status_code == 307
+        assert redir.headers["location"].endswith("/ui/")
+
+        index = await client.get("/ui/")
+        assert index.status_code == 200
+        assert "NextBridge UI" in index.text
+
+        asset = await client.get("/ui/assets/app.js")
+        assert asset.status_code == 200
+        assert "immutable" in asset.headers.get("cache-control", "")
+
+        traversal = await client.get("/ui/../../pyproject.toml")
+        assert traversal.status_code == 404
+
+    disabled_app = build_admin_app(
+        version="0.4.0", admin_enabled=False, webui_enabled=True
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=disabled_app),
+        base_url="http://test",
+    ) as client:
+        assert (await client.get("/health")).status_code == 200
+        assert (await client.get("/ui/")).status_code == 404
+        assert (await client.get("/auth/me")).status_code == 404
+        assert (await client.get("/summary")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_sse_stream_emits_connected_event(env):
+    import asyncio
+    import base64
+
+    auth_token = base64.b64encode(b"admin:secret-pass").decode("ascii")
+    status_code = None
+    content_type = ""
+    first_chunk = b""
+    disconnect_event = asyncio.Event()
+
+    async def receive():
+        await disconnect_event.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        nonlocal status_code, content_type, first_chunk
+        if message["type"] == "http.response.start":
+            status_code = message["status"]
+            headers = {k.lower(): v for k, v in message.get("headers", [])}
+            content_type = headers.get(b"content-type", b"").decode("latin-1")
+        elif message["type"] == "http.response.body" and not first_chunk:
+            first_chunk = message.get("body", b"")
+            disconnect_event.set()
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/stream",
+        "raw_path": b"/stream",
+        "query_string": b"",
+        "headers": [(b"authorization", f"Basic {auth_token}".encode("latin-1"))],
+        "client": ("127.0.0.1", 12345),
+        "server": ("test", 80),
+    }
+    task = asyncio.create_task(env["app"](scope, receive, send))
+    await asyncio.wait_for(disconnect_event.wait(), timeout=5.0)
+    await asyncio.sleep(0.05)
+    if not task.done():
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    assert status_code == 200
+    assert "text/event-stream" in content_type
+    assert first_chunk.startswith(b"event: connected")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fmt,ext", [("json", ".json"), ("yaml", ".yaml"), ("toml", ".toml")]
+)
+async def test_multiformat_config_and_rules_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str, ext: str
+):
+    config_path = tmp_path / f"config{ext}"
+    rules_path = tmp_path / f"rules{ext}"
+
+    initial_cfg = {
+        "global": {
+            "command_prefix": "nb",
+            "plugins": {
+                "admin": {"enable": True, "user": "admin", "password": "secret"}
+            },
+        },
+        "fakedrv": {"drv1": {"ws_url": "ws://127.0.0.1:3001", "ws_token": "tok1"}},
+    }
+    initial_rules = {
+        "rules": [
+            {
+                "id": "r_keep",
+                "type": "forward",
+                "from": {"drv1": {"group_id": "1"}},
+                "to": {"drv1": {"group_id": "2"}},
+            },
+            {
+                "id": "r_edit",
+                "type": "connect",
+                "channels": {
+                    "drv1": {"group_id": "10"},
+                    "drv2": {"group_id": "20"},
+                },
+                "match": {"keywords": ["ping"]},
+            },
+        ]
+    }
+
+    if ext == ".yaml":
+        config_path.write_text(
+            "# top config comment\n"
+            "global:\n"
+            "  command_prefix: nb # inline global\n"
+            "  plugins:\n"
+            "    admin:\n"
+            "      enable: true\n"
+            "      user: admin\n"
+            "      password: secret\n"
+            "fakedrv:\n"
+            "  drv1:\n"
+            "    ws_url: ws://127.0.0.1:3001\n"
+            "    ws_token: tok1\n",
+            encoding="utf-8",
+        )
+        rules_path.write_text(
+            "# top rules comment\n"
+            "rules:\n"
+            "  - id: r_keep # keep sibling comment\n"
+            "    type: forward\n"
+            "    from:\n"
+            "      drv1:\n"
+            "        group_id: '1'\n"
+            "    to:\n"
+            "      drv1:\n"
+            "        group_id: '2'\n"
+            "  - id: r_edit\n"
+            "    type: connect\n"
+            "    channels:\n"
+            "      drv1:\n"
+            "        group_id: '10'\n"
+            "      drv2:\n"
+            "        group_id: '20'\n"
+            "    match:\n"
+            "      keywords:\n"
+            "        - ping\n",
+            encoding="utf-8",
+        )
+    else:
+        config_io.save_config(initial_cfg, config_path)
+        config_io.save_config(initial_rules, rules_path)
+
+    monkeypatch.setattr("services.reload.config_io.find_rules", lambda _d: rules_path)
+
+    bridge = Bridge()
+    bridge.apply_rules(config_io.load_config(rules_path)["rules"])
+    dm: Any = FakeDriverManager()
+    pm: Any = FakePluginManager()
+    engine = ReloadEngine(bridge, config_path=config_path, driver_manager=dm)
+    engine.seed()
+
+    class OptionalFieldDriverConfig(BaseModel):
+        ws_url: str = "ws://127.0.0.1:3001"
+        ws_token: str = ""
+        proxy: str | None = None
+
+    register("fakedrv", OptionalFieldDriverConfig, FakeDriver)
+    try:
+        app = build_admin_app(
+            version="0.4.0",
+            bridge=bridge,
+            driver_manager=dm,
+            plugin_manager=pm,
+            reload_engine=engine,
+            metrics=MetricsCollector(),
+            event_bus=EventBus(),
+            admin_enabled=True,
+            admin_user="admin",
+            admin_password="secret",
+            webui_enabled=False,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            auth=("admin", "secret"),
+        ) as client:
+            cfg_res = (await client.get("/config")).json()["data"]
+            assert cfg_res["format"] == fmt
+
+            rules_res = (await client.get("/rules")).json()["data"]
+            assert rules_res["format"] == fmt
+
+            raw_res = (await client.get("/admin/config/raw")).json()["data"]
+            assert raw_res["format"] == fmt
+            val_res = await client.post(
+                "/admin/config/validate", json={"content": raw_res["content"]}
+            )
+            assert val_res.status_code == 200, val_res.text
+
+            put_raw = await client.put(
+                "/admin/config/raw",
+                json={"content": raw_res["content"], "apply_reload": True},
+                headers={"If-Match": f'"{raw_res["sha256"]}"'},
+            )
+            assert put_raw.status_code == 200, put_raw.text
+
+            patch_res = await client.patch("/admin/config", json={"send_timeout": 4.5})
+            assert patch_res.status_code == 200, patch_res.text
+
+            # TOML must not crash when optional fields are null/None
+            drv_res = await client.put(
+                "/admin/drivers/fakedrv/fk_none",
+                json={
+                    "config": {
+                        "ws_url": "ws://127.0.0.1:4099",
+                        "ws_token": "tok-none",
+                        "proxy": None,
+                    }
+                },
+            )
+            assert drv_res.status_code == 200, drv_res.text
+
+            # PUT /admin/rules/{id} replaces entire rule and strips None for TOML
+            replace_res = await client.put(
+                "/admin/rules/r_edit",
+                json={
+                    "id": "r_edit",
+                    "type": "forward",
+                    "from": {"drv1": {"group_id": "10"}},
+                    "to": {"drv2": {"group_id": "20"}},
+                    "match": None,
+                },
+            )
+            assert replace_res.status_code == 200, replace_res.text
+
+            disk_cfg = config_io.load_config(config_path)
+            assert disk_cfg["global"]["send_timeout"] == 4.5
+            assert disk_cfg["fakedrv"]["fk_none"]["ws_url"] == "ws://127.0.0.1:4099"
+
+            disk_rules = config_io.load_config(rules_path)
+            by_id = {r["id"]: r for r in disk_rules["rules"]}
+            assert by_id["r_edit"]["type"] == "forward"
+            assert "channels" not in by_id["r_edit"]
+            assert by_id["r_edit"].get("match") is None
+
+            if ext == ".yaml":
+                assert "# top config comment" in config_path.read_text(encoding="utf-8")
+                assert "# inline global" in config_path.read_text(encoding="utf-8")
+                rules_txt = rules_path.read_text(encoding="utf-8")
+                assert "# top rules comment" in rules_txt
+                assert "# keep sibling comment" in rules_txt
+    finally:
+        unregister("fakedrv")

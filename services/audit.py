@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,9 @@ AUDIT_LEVEL = "AUDIT"
 _TRUNCATE_LIMIT = 500
 _sink_id: int | None = None
 _event_bus: Any = None
+_audit_log_path: Path | None = None
+_audit_lock = threading.Lock()
+_audit_buffer: deque[dict[str, Any]] = deque(maxlen=200)
 
 try:
     logger.level(AUDIT_LEVEL, no=25, color="<yellow>", icon="AUD")
@@ -56,7 +61,7 @@ def configure(
     Returns ``True`` when a sink was installed.  When *log_dir* is falsy the
     file sink is removed and audit entries are only emitted on the event bus.
     """
-    global _sink_id, _event_bus
+    global _sink_id, _event_bus, _audit_log_path
 
     _event_bus = event_bus
 
@@ -65,11 +70,13 @@ def configure(
         _sink_id = None
 
     if not log_dir:
+        _audit_log_path = None
         return False
 
     os.makedirs(log_dir, exist_ok=True)
+    _audit_log_path = Path(log_dir) / "audit.log"
     _sink_id = logger.add(
-        str(Path(log_dir) / "audit.log"),
+        str(_audit_log_path),
         level=AUDIT_LEVEL,
         format=_audit_format,
         filter=_audit_filter,
@@ -109,6 +116,9 @@ def record(
     }
     logger.bind(audit=entry).log(AUDIT_LEVEL, "")
 
+    with _audit_lock:
+        _audit_buffer.append(entry)
+
     if _event_bus is not None:
         payload = {k: v for k, v in entry.items() if k != "event"}
         try:
@@ -117,3 +127,33 @@ def record(
             pass
 
     return entry
+
+
+def get_recent_entries(limit: int = 100) -> list[dict[str, Any]]:
+    """Return recent audit entries, newest first.
+
+    Reads the tail of ``logs/audit.log`` when configured and present so history
+    survives restarts; otherwise falls back to the in-memory ring buffer.
+    """
+    limit = max(1, min(int(limit), 500))
+    path = _audit_log_path
+    if path is not None and path.is_file():
+        entries: list[dict[str, Any]] = []
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                lines = deque(f, maxlen=limit)
+            for line in reversed(lines):
+                text = line.strip()
+                if not text:
+                    continue
+                try:
+                    obj = json.loads(text)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    entries.append(obj)
+            return entries
+        except OSError:
+            pass
+    with _audit_lock:
+        return list(reversed(_audit_buffer))[:limit]

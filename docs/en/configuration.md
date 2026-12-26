@@ -250,7 +250,7 @@ Several drivers (DingTalk, Feishu, VoceChat, Yunhu, etc.) receive messages via H
 | `http.port` | No | `9080` | Port for the shared HTTP server |
 | `http.root_path` | No | `""` | ASGI `root_path`, useful behind path-prefixed reverse proxies |
 | `http.log_level` | No | `"info"` | Uvicorn log level (`critical`, `error`, `warning`, `info`, `debug`) |
-| `http.enable` | No | `"unset"` | HTTP server startup mode. `"unset"`: auto start when a driver mounts a sub-app. `"true"`: always start. `"false"`: never start. |
+| `http.enable` | No | `"unset"` | HTTP server startup mode. `"unset"`: auto start when a driver mounts a sub-app or when the Admin API/WebUI is enabled. `"true"`: always start. `"false"`: never start. |
 
 ```json
 {
@@ -358,7 +358,8 @@ External drivers may add CLI subcommands via `drivers.registry.register_cli()` (
 | `plugins.health_check_interval` | No | `60` | Seconds between periodic driver health checks. Set to `0` to disable |
 | `plugins.admin.enable` | No | `false` | Enable the admin API (read endpoints `/_nextbridge/{health,drivers,plugins,metrics,rules,config}` and write endpoints `/_nextbridge/admin/*`). Requires `password` to be set; when disabled, nothing except `health` is reachable |
 | `plugins.admin.user` | No | `"admin"` | Username for admin API access (HTTP Basic Auth) |
-| `plugins.admin.password` | No | `""` | Password for admin API access (HTTP Basic Auth). Required when `admin.enable` is `true` |
+| `plugins.admin.password` | No | `""` | Password for admin API / WebUI login. Required when `admin.enable` is `true` |
+| `plugins.admin.webui` | No | `true` | Serve the built-in shadcn/ui WebUI console at `/_nextbridge/ui/` when `admin.enable` is `true`. See [WebUI Console](./webui) |
 
 ```json
 {

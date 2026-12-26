@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import mimetypes
 import secrets
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -8,31 +12,82 @@ import services.audit as audit
 import services.config_io as config_io
 import services.logger as log
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from prometheus_client import CONTENT_TYPE_LATEST
 from services.reload import HOT_RELOAD_GLOBAL_KEYS, ReloadEngine, ReloadError
+from services.webui_support import (
+    SENSITIVE_KEY_HINTS as _SENSITIVE_KEY_HINTS,
+    SESSION_COOKIE_NAME,
+    SessionManager,
+    build_metrics_summary,
+    config_format_for_path,
+    diff_non_hot_global_keys,
+    get_platform_catalog,
+    merge_preserved_secrets,
+    parse_raw_config_text,
+    simulate_routing,
+    try_import_driver,
+    validate_full_config,
+)
 
 if TYPE_CHECKING:
     from plugins.manager import PluginManager
     from services.bridge import Bridge
     from services.driver_manager import DriverManager
+    from services.event_bus import EventBus
     from services.metrics import MetricsCollector
 
 logger = log.get_logger("admin")
 
 _JSON_HEADERS = {"Cache-Control": "no-store"}
-
-_SENSITIVE_KEY_HINTS = (
-    "password",
-    "secret",
-    "token",
-    "api_key",
-    "apikey",
-    "access_key",
-    "private_key",
-    "credential",
+_DEFAULT_WEBUI_DIR = Path(__file__).parent / "webui_assets"
+_SSE_EVENTS = (
+    "bridge.message",
+    "driver.starting",
+    "driver.started",
+    "driver.crashed",
+    "driver.stopped",
+    "driver.abandoned",
+    "driver.status",
+    "health_changed",
+    "plugin.loaded",
+    "plugin.enabled",
+    "plugin.disabled",
+    "plugin.error",
 )
+
+_WEBUI_MISSING_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>NextBridge WebUI</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif; background: #fafafa; color: #0a0a0a; display: grid; place-items: center; min-height: 100vh; }
+    @media (prefers-color-scheme: dark) { body { background: #0a0a0a; color: #fafafa; } .card { background: #171717; border-color: #262626; } code { background: #262626; } p { color: #a3a3a3; } }
+    .card { max-width: 520px; padding: 32px; border-radius: 12px; background: #ffffff; border: 1px solid #e5e5e5; }
+    h1 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+    p { line-height: 1.6; margin: 8px 0; color: #525252; font-size: 14px; }
+    code { padding: 2px 6px; border-radius: 6px; background: #f5f5f5; font-size: 13px; font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>NextBridge WebUI 尚未构建</h1>
+    <p>未找到静态资源目录 <code>services/webui_assets/index.html</code>。</p>
+    <p>请在仓库根目录运行：<code>pnpm --dir webui build</code>，然后刷新本页。</p>
+  </main>
+</body>
+</html>
+"""
 
 
 class AdminError(Exception):
@@ -124,6 +179,40 @@ def _status_for_reload(code: str) -> int:
     return 500
 
 
+def _extract_expected_sha(request: Request, query_sha: str | None) -> str | None:
+    if query_sha:
+        return query_sha.strip()
+    if_match = request.headers.get("if-match", "").strip()
+    if not if_match:
+        return None
+    if if_match.startswith("W/"):
+        if_match = if_match[2:].strip()
+    return if_match.strip('"').strip("'") or None
+
+
+def _is_webui_request(request: Request) -> bool:
+    return request.headers.get("x-requested-with", "").lower() == "nextbridge-webui"
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _normalize_sse_value(value: Any) -> Any:
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, dict):
+        return {str(k): _normalize_sse_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalize_sse_value(v) for v in value]
+    if hasattr(value, "value"):
+        return getattr(value, "value")
+    if hasattr(value, "instance_id"):
+        return str(getattr(value, "instance_id"))
+    return str(value)
+
+
 def build_admin_app(
     *,
     version: str,
@@ -133,11 +222,17 @@ def build_admin_app(
     plugin_manager: PluginManager | None = None,
     reload_engine: ReloadEngine | None = None,
     metrics: MetricsCollector | None = None,
+    event_bus: EventBus | None = None,
     admin_enabled: bool = False,
     admin_user: str = "",
     admin_password: str = "",
+    webui_enabled: bool = False,
+    started_at: float | None = None,
+    commit_hash: str | None = None,
+    is_dev: bool = False,
+    webui_dir: Path | None = None,
 ) -> FastAPI:
-    """Build the ``/_nextbridge`` API sub-app.
+    """Build the ``/_nextbridge`` API & optional WebUI sub-app.
 
     The public health route is always registered.  All other routes are only
     registered when *admin_enabled* is true, so a disabled admin API is
@@ -145,6 +240,9 @@ def build_admin_app(
     """
     app = FastAPI()
     security = HTTPBasic(auto_error=False)
+    sessions = SessionManager()
+    boot_time = started_at if started_at is not None else time.time()
+    assets_root = (webui_dir or _DEFAULT_WEBUI_DIR).resolve()
 
     @app.exception_handler(AdminError)
     async def _on_admin_error(_request: Request, exc: AdminError) -> JSONResponse:
@@ -164,12 +262,24 @@ def build_admin_app(
     if not admin_enabled:
         return app
 
+    def _resolve_session_user(request: Request) -> str | None:
+        token = request.cookies.get(SESSION_COOKIE_NAME, "")
+        if not token:
+            return None
+        return sessions.verify(token, admin_user)
+
     def _require_auth(
         request: Request,
         credentials: HTTPBasicCredentials | None = Depends(security),
     ) -> str:
+        session_user = _resolve_session_user(request)
+        if session_user is not None:
+            return session_user
+        unauth_headers = (
+            None if _is_webui_request(request) else {"WWW-Authenticate": "Basic"}
+        )
         if credentials is None:
-            raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Basic"})
+            raise HTTPException(status_code=401, headers=unauth_headers)
         user_ok = secrets.compare_digest(credentials.username, admin_user)
         pass_ok = secrets.compare_digest(credentials.password, admin_password)
         if not (user_ok and pass_ok):
@@ -179,7 +289,7 @@ def build_admin_app(
                 source_ip=_client_ip(request),
                 result="fail",
             )
-            raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Basic"})
+            raise HTTPException(status_code=401, headers=unauth_headers)
         return credentials.username
 
     def _engine() -> ReloadEngine:
@@ -266,7 +376,20 @@ def build_admin_app(
         engine = _engine()
         async with engine.lock:
             rules = engine.parse_rules(data)
-            data["rules"] = rules
+            if (
+                path.suffix.lower() in {".yaml", ".yml"}
+                and isinstance(data.get("rules"), list)
+                and len(data["rules"]) == len(rules)
+            ):
+                existing_list = data["rules"]
+                for idx, norm in enumerate(rules):
+                    cur = existing_list[idx]
+                    if isinstance(cur, dict):
+                        cur["id"] = norm["id"]
+                    else:
+                        existing_list[idx] = norm
+            else:
+                data["rules"] = rules
             backup_path = config_io.backup_file(path)
             _write_structured(data, path, backup=False)
             engine.apply_rules(rules)
@@ -288,8 +411,265 @@ def build_admin_app(
         )
 
     # ------------------------------------------------------------------
+    # Session auth endpoints (cookie-based for WebUI; Basic Auth still works)
+    # ------------------------------------------------------------------
+    @app.post("/auth/login")
+    async def _auth_login(
+        request: Request,
+        body: dict = Body(...),
+    ) -> JSONResponse:
+        ip = _client_ip(request)
+        if not sessions.check_rate_limit(ip):
+            raise AdminError(
+                "Too many failed login attempts. Try again later.",
+                status=429,
+                code="rate_limited",
+            )
+        username = str(body.get("username") or "")
+        password = str(body.get("password") or "")
+        user_ok = secrets.compare_digest(username, admin_user)
+        pass_ok = secrets.compare_digest(password, admin_password)
+        if not (user_ok and pass_ok):
+            sessions.record_failure(ip)
+            audit.record(
+                "auth.failure",
+                actor=username,
+                source_ip=ip,
+                result="fail",
+            )
+            raise AdminError(
+                "Invalid username or password",
+                status=401,
+                code="invalid_credentials",
+            )
+        sessions.clear_failures(ip)
+        token = sessions.issue(admin_user)
+        audit.record("auth.login", actor=admin_user, source_ip=ip, result="ok")
+        resp = _ok({"user": admin_user, "expires_in": sessions.ttl_seconds})
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=sessions.ttl_seconds,
+            httponly=True,
+            samesite="strict",
+            secure=_is_https_request(request),
+            path="/",
+        )
+        return resp
+
+    @app.post("/auth/logout")
+    async def _auth_logout(request: Request) -> JSONResponse:
+        actor = _resolve_session_user(request) or ""
+        if actor:
+            audit.record(
+                "auth.logout",
+                actor=actor,
+                source_ip=_client_ip(request),
+                result="ok",
+            )
+        resp = _ok({"logged_out": True})
+        resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return resp
+
+    @app.get("/auth/me")
+    async def _auth_me(request: Request) -> JSONResponse:
+        session_user = _resolve_session_user(request)
+        if session_user is not None:
+            return _ok(
+                {"authenticated": True, "user": session_user, "method": "cookie"}
+            )
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("basic "):
+            creds = await security(request)
+            if (
+                creds is not None
+                and secrets.compare_digest(creds.username, admin_user)
+                and secrets.compare_digest(creds.password, admin_password)
+            ):
+                return _ok(
+                    {"authenticated": True, "user": creds.username, "method": "basic"}
+                )
+        return _ok({"authenticated": False, "user": None, "method": None})
+
+    # ------------------------------------------------------------------
     # Read endpoints
     # ------------------------------------------------------------------
+    @app.get("/summary")
+    async def _summary(_actor: str = Depends(_require_auth)) -> JSONResponse:
+        db_stats: dict[str, int] | None = None
+        try:
+            from services.db import msg_db
+
+            db_stats = msg_db().stats()
+        except Exception:
+            db_stats = None
+
+        rules_count = len(getattr(bridge, "_rules", []) or [])
+        drivers_status = driver_manager.get_status() if driver_manager else {}
+        plugins_status = plugin_manager.get_status() if plugin_manager else {}
+
+        return _ok(
+            {
+                "version": version,
+                "commit_hash": commit_hash,
+                "is_dev": is_dev,
+                "uptime_seconds": max(0, int(time.time() - boot_time)),
+                "metrics": build_metrics_summary(metrics),
+                "db": db_stats,
+                "counts": {
+                    "rules": rules_count,
+                    "drivers": len(drivers_status),
+                    "drivers_healthy": sum(
+                        1
+                        for d in drivers_status.values()
+                        if d.get("health") == "healthy"
+                    ),
+                    "plugins": len(plugins_status),
+                    "plugins_enabled": sum(
+                        1
+                        for p in plugins_status.values()
+                        if p.get("state") == "ENABLED"
+                    ),
+                },
+                "hot_reload_keys": sorted(HOT_RELOAD_GLOBAL_KEYS),
+                "config_path": str(reload_engine.config_path)
+                if reload_engine
+                else None,
+            }
+        )
+
+    @app.get("/platforms")
+    async def _platforms(_actor: str = Depends(_require_auth)) -> JSONResponse:
+        return _ok({"platforms": get_platform_catalog(discover=True)})
+
+    @app.get("/logs")
+    async def _logs(
+        limit: int = 200,
+        level: str | None = None,
+        source: str | None = None,
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        entries = log.get_recent_logs(limit=limit, level=level, name=source)
+        return _ok({"logs": entries})
+
+    @app.get("/audit")
+    async def _audit(
+        limit: int = 100,
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        return _ok({"entries": audit.get_recent_entries(limit=limit)})
+
+    @app.get("/bindings")
+    async def _bindings(
+        q: str = "",
+        limit: int = 200,
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        try:
+            from services.db import msg_db
+
+            db = msg_db()
+            raw_groups = db.list_binding_groups()
+        except Exception as exc:
+            raise AdminError(
+                f"Database unavailable: {exc}",
+                status=503,
+                code="db_unavailable",
+            ) from exc
+
+        needle = q.strip().lower()
+        groups: list[dict[str, Any]] = []
+        for group in raw_groups:
+            global_id = str(group.get("global_user_id") or "")
+            raw_members = group.get("members") or []
+            members: list[dict[str, Any]] = []
+            hit = not needle or needle in global_id.lower()
+            for member in raw_members:
+                inst_id = str(member.get("instance_id") or "")
+                uid = str(member.get("platform_user_id") or "")
+                display_name = ""
+                try:
+                    display_name = db.get_user_name(inst_id, uid) or ""
+                except Exception:
+                    display_name = ""
+                if (
+                    needle
+                    and not hit
+                    and (
+                        needle in inst_id.lower()
+                        or needle in uid.lower()
+                        or needle in display_name.lower()
+                    )
+                ):
+                    hit = True
+                members.append(
+                    {
+                        "instance_id": inst_id,
+                        "platform_user_id": uid,
+                        "display_name": display_name,
+                    }
+                )
+            if hit:
+                groups.append({"global_user_id": global_id, "members": members})
+            if len(groups) >= max(1, min(int(limit), 500)):
+                break
+        return _ok({"bindings": groups, "total": len(groups)})
+
+    @app.delete("/admin/bindings/{instance_id}/{platform_user_id}")
+    async def _delete_binding(
+        request: Request,
+        instance_id: str,
+        platform_user_id: str,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        try:
+            from services.db import msg_db
+
+            removed = msg_db().remove_user_binding(instance_id, platform_user_id)
+        except Exception as exc:
+            raise AdminError(
+                f"Database unavailable: {exc}",
+                status=503,
+                code="db_unavailable",
+            ) from exc
+        if not removed:
+            raise AdminError(
+                f"Binding not found: {instance_id}/{platform_user_id}",
+                status=404,
+                code="binding_not_found",
+            )
+        audit.record(
+            "binding.delete",
+            actor=actor,
+            source_ip=_client_ip(request),
+            target=f"{instance_id}:{platform_user_id}",
+            result="ok",
+        )
+        return _ok(
+            {
+                "removed": True,
+                "instance_id": instance_id,
+                "platform_user_id": platform_user_id,
+            }
+        )
+
+    @app.post("/admin/rules/test")
+    async def _test_rules(
+        body: dict = Body(...),
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        if bridge is None:
+            raise AdminError(
+                "Bridge not available",
+                status=503,
+                code="bridge_unavailable",
+            )
+        try:
+            result = simulate_routing(bridge, body)
+        except ValueError as exc:
+            raise AdminError(str(exc), code="invalid_body") from exc
+        return _ok(result)
+
     @app.get("/drivers")
     async def _drivers(_actor: str = Depends(_require_auth)) -> JSONResponse:
         if driver_manager is None:
@@ -328,6 +708,7 @@ def build_admin_app(
             {
                 "rules": rules,
                 "path": str(path) if path else None,
+                "format": config_format_for_path(path) if path else None,
                 "sha256": config_io.file_sha256(path) if path else None,
             }
         )
@@ -341,6 +722,7 @@ def build_admin_app(
             {
                 "config": _redact(raw, sensitive),
                 "path": str(engine.config_path),
+                "format": config_format_for_path(engine.config_path),
                 "sha256": config_io.file_sha256(engine.config_path),
             }
         )
@@ -357,7 +739,7 @@ def build_admin_app(
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         data, path = _load_rules()
-        _conflict_guard(path, expected_sha256, force)
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
         if not isinstance(rule, dict):
             raise AdminError("Rule must be an object", code="invalid_body")
         data["rules"].append(rule)
@@ -374,13 +756,56 @@ def build_admin_app(
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         data, path = _load_rules()
-        _conflict_guard(path, expected_sha256, force)
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
         rules = body.get("rules")
         if not isinstance(rules, list):
             raise AdminError("Body must contain a 'rules' array", code="invalid_body")
         data["rules"] = rules
         return await _commit_rules(
             data, path, event="rule.replace", actor=actor, request=request
+        )
+
+    @app.put("/admin/rules/{rule_id}")
+    async def _replace_rule(
+        request: Request,
+        rule_id: str,
+        rule: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        data, path = _load_rules()
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
+        if not isinstance(rule, dict):
+            raise AdminError("Rule must be an object", code="invalid_body")
+        target_idx = None
+        for idx, existing in enumerate(data["rules"]):
+            if isinstance(existing, dict) and str(existing.get("id", "")) == rule_id:
+                target_idx = idx
+                break
+        if target_idx is None:
+            raise AdminError(
+                f"Unknown rule: {rule_id}", status=404, code="rule_not_found"
+            )
+        target = data["rules"][target_idx]
+        before = dict(target)
+        new_rule = {**rule, "id": rule_id}
+        if path.suffix.lower() in {".yaml", ".yml"} and isinstance(target, dict):
+            for key in list(target.keys()):
+                if key not in new_rule:
+                    del target[key]
+            for key, value in new_rule.items():
+                target[key] = value
+        else:
+            data["rules"][target_idx] = new_rule
+        return await _commit_rules(
+            data,
+            path,
+            event="rule.update",
+            actor=actor,
+            request=request,
+            target=rule_id,
+            before=before,
         )
 
     @app.patch("/admin/rules/{rule_id}")
@@ -393,7 +818,7 @@ def build_admin_app(
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         data, path = _load_rules()
-        _conflict_guard(path, expected_sha256, force)
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
         target = None
         for rule in data["rules"]:
             if isinstance(rule, dict) and str(rule.get("id", "")) == rule_id:
@@ -425,7 +850,7 @@ def build_admin_app(
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         data, path = _load_rules()
-        _conflict_guard(path, expected_sha256, force)
+        _conflict_guard(path, _extract_expected_sha(request, expected_sha256), force)
         remaining = [
             rule
             for rule in data["rules"]
@@ -467,7 +892,11 @@ def build_admin_app(
             )
         async with engine.lock:
             raw = _load_config_roundtrip(engine)
-            _conflict_guard(engine.config_path, expected_sha256, force)
+            _conflict_guard(
+                engine.config_path,
+                _extract_expected_sha(request, expected_sha256),
+                force,
+            )
             global_section = raw.setdefault("global", {})
             if not isinstance(global_section, dict):
                 raise AdminError(
@@ -634,6 +1063,388 @@ def build_admin_app(
         )
         return _ok({"instance_id": instance_id, "action": "reload"})
 
+    @app.get("/admin/config/raw")
+    async def _get_config_raw(_actor: str = Depends(_require_auth)) -> JSONResponse:
+        engine = _engine()
+        path = engine.config_path
+        if not path.is_file():
+            raise AdminError(
+                "Config file not found", status=404, code="config_not_found"
+            )
+        content = path.read_text(encoding="utf-8")
+        return _ok(
+            {
+                "content": content,
+                "format": config_format_for_path(path),
+                "path": str(path),
+                "sha256": config_io.file_sha256(path),
+            }
+        )
+
+    @app.post("/admin/config/validate")
+    async def _validate_config_raw(
+        body: dict = Body(...),
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        engine = _engine()
+        content = body.get("content")
+        if not isinstance(content, str):
+            raise AdminError("'content' must be a string", code="invalid_body")
+        try:
+            parsed = parse_raw_config_text(content, engine.config_path)
+        except Exception as exc:
+            raise AdminError(
+                f"Failed to parse config: {exc}",
+                code="config_parse_error",
+                details=str(exc),
+            ) from exc
+        _, errors = validate_full_config(parsed)
+        if errors:
+            raise AdminError(
+                "Configuration validation failed",
+                code="invalid_config",
+                details=errors,
+            )
+        old_raw = engine.read_config_file()
+        restart_keys = diff_non_hot_global_keys(old_raw, parsed)
+        return _ok({"valid": True, "restart_keys": restart_keys})
+
+    @app.put("/admin/config/raw")
+    async def _put_config_raw(
+        request: Request,
+        body: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        engine = _engine()
+        content = body.get("content")
+        apply_reload = bool(body.get("apply_reload", True))
+        if not isinstance(content, str):
+            raise AdminError("'content' must be a string", code="invalid_body")
+        try:
+            parsed = parse_raw_config_text(content, engine.config_path)
+        except Exception as exc:
+            raise AdminError(
+                f"Failed to parse config: {exc}",
+                code="config_parse_error",
+                details=str(exc),
+            ) from exc
+        _, errors = validate_full_config(parsed)
+        if errors:
+            raise AdminError(
+                "Configuration validation failed",
+                code="invalid_config",
+                details=errors,
+            )
+
+        reloaded_info: dict[str, Any] | None = None
+        async with engine.lock:
+            _conflict_guard(
+                engine.config_path,
+                _extract_expected_sha(request, expected_sha256),
+                force,
+            )
+            old_raw = engine.read_config_file()
+            restart_keys = diff_non_hot_global_keys(old_raw, parsed)
+            backup_path = config_io.backup_file(engine.config_path)
+            config_io._atomic_write(engine.config_path, content.encode("utf-8"))
+            new_sha = config_io.file_sha256(engine.config_path)
+
+        if apply_reload:
+            try:
+                reloaded_info = await engine.reload_all()
+            except ReloadError as exc:
+                audit.record(
+                    "config.raw_update",
+                    actor=actor,
+                    source_ip=_client_ip(request),
+                    result="fail",
+                    error=str(exc),
+                )
+                return _err(
+                    _status_for_reload(exc.code),
+                    exc.code,
+                    f"Config saved, but reload failed: {exc}",
+                    {
+                        "saved": True,
+                        "sha256": new_sha,
+                        "backup": str(backup_path) if backup_path else None,
+                        "reload_error": _safe(exc.details),
+                    },
+                )
+
+        audit.record(
+            "config.raw_update",
+            actor=actor,
+            source_ip=_client_ip(request),
+            after={
+                "format": config_format_for_path(engine.config_path),
+                "bytes": len(content.encode("utf-8")),
+                "restart_keys": restart_keys,
+            },
+            result="ok",
+        )
+        return _ok(
+            {
+                "saved": True,
+                "sha256": new_sha,
+                "backup": str(backup_path) if backup_path else None,
+                "reloaded": reloaded_info,
+                "restart_required": bool(restart_keys),
+                "restart_keys": restart_keys,
+            }
+        )
+
+    @app.put("/admin/drivers/{platform}/{instance_id}")
+    async def _upsert_driver_config(
+        request: Request,
+        platform: str,
+        instance_id: str,
+        body: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        if platform == "global":
+            raise AdminError("Invalid platform name", code="invalid_platform")
+        clean_id = instance_id.strip()
+        if not clean_id:
+            raise AdminError("Instance ID cannot be empty", code="invalid_instance_id")
+        raw_cfg = (
+            body.get("config")
+            if "config" in body and isinstance(body.get("config"), dict)
+            else body
+        )
+        if not isinstance(raw_cfg, dict):
+            raise AdminError("Driver config must be an object", code="invalid_body")
+
+        try_import_driver(platform)
+        from drivers.registry import get_driver
+
+        reg = get_driver(platform)
+        if reg is None:
+            raise AdminError(
+                f"Unknown or unavailable platform: {platform}",
+                status=404,
+                code="unknown_platform",
+            )
+        config_cls, _ = reg
+        engine = _engine()
+
+        async with engine.lock:
+            full_raw = _load_config_roundtrip(engine)
+            _conflict_guard(
+                engine.config_path,
+                _extract_expected_sha(request, expected_sha256),
+                force,
+            )
+            platform_section = full_raw.get(platform)
+            existing_inst = (
+                dict(platform_section.get(clean_id, {}))
+                if isinstance(platform_section, dict)
+                and isinstance(platform_section.get(clean_id), dict)
+                else {}
+            )
+            merged_cfg = merge_preserved_secrets(existing_inst, raw_cfg)
+            try:
+                config_cls.model_validate(merged_cfg)
+            except Exception as exc:
+                errors_fn = getattr(exc, "errors", None)
+                details = errors_fn() if callable(errors_fn) else str(exc)
+                raise AdminError(
+                    f"Invalid driver configuration: {exc}",
+                    code="invalid_driver_config",
+                    details=details,
+                ) from exc
+
+            if not isinstance(platform_section, dict):
+                full_raw[platform] = {}
+            full_raw[platform][clean_id] = merged_cfg
+            backup_path = config_io.backup_file(engine.config_path)
+            _write_structured(full_raw, engine.config_path, backup=False)
+            new_sha = config_io.file_sha256(engine.config_path)
+            updated_drivers: list[str] = []
+            if bridge is not None:
+                bridge.load_sensitive_values(full_raw)
+            if driver_manager is not None:
+                updated_drivers = await engine.reload_drivers_locked()
+
+        sensitive = frozenset(getattr(bridge, "_sensitive", frozenset()))
+        audit.record(
+            "driver.config_update",
+            actor=actor,
+            source_ip=_client_ip(request),
+            target=f"{platform}.{clean_id}",
+            after=_redact(merged_cfg, sensitive),
+            result="ok",
+        )
+        return _ok(
+            {
+                "platform": platform,
+                "instance_id": clean_id,
+                "sha256": new_sha,
+                "backup": str(backup_path) if backup_path else None,
+                "updated_drivers": updated_drivers,
+            }
+        )
+
+    @app.delete("/admin/drivers/{platform}/{instance_id}")
+    async def _delete_driver_config(
+        request: Request,
+        platform: str,
+        instance_id: str,
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        engine = _engine()
+        async with engine.lock:
+            full_raw = _load_config_roundtrip(engine)
+            _conflict_guard(
+                engine.config_path,
+                _extract_expected_sha(request, expected_sha256),
+                force,
+            )
+            platform_section = full_raw.get(platform)
+            if (
+                not isinstance(platform_section, dict)
+                or instance_id not in platform_section
+            ):
+                raise AdminError(
+                    f"Driver config not found: {platform}.{instance_id}",
+                    status=404,
+                    code="driver_config_not_found",
+                )
+            del platform_section[instance_id]
+            if not platform_section:
+                del full_raw[platform]
+            backup_path = config_io.backup_file(engine.config_path)
+            _write_structured(full_raw, engine.config_path, backup=False)
+            new_sha = config_io.file_sha256(engine.config_path)
+            if driver_manager is not None:
+                await engine.reload_drivers_locked()
+
+        audit.record(
+            "driver.config_delete",
+            actor=actor,
+            source_ip=_client_ip(request),
+            target=f"{platform}.{instance_id}",
+            result="ok",
+        )
+        return _ok(
+            {
+                "platform": platform,
+                "instance_id": instance_id,
+                "sha256": new_sha,
+                "backup": str(backup_path) if backup_path else None,
+            }
+        )
+
+    # ------------------------------------------------------------------
+    # Real-time Server-Sent Events stream
+    # ------------------------------------------------------------------
+    @app.get("/stream")
+    async def _stream(
+        request: Request,
+        _actor: str = Depends(_require_auth),
+    ) -> StreamingResponse:
+        loop = asyncio.get_running_loop()
+        log_q = log.subscribe_logs(loop, maxsize=200)
+        evt_q: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=200)
+        registered_handlers: list[tuple[str, Any]] = []
+
+        def _enqueue_event(name: str, payload: dict[str, Any]) -> None:
+            if evt_q.full():
+                try:
+                    evt_q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                evt_q.put_nowait((name, payload))
+            except asyncio.QueueFull:
+                pass
+
+        if event_bus is not None:
+            for ev_name in _SSE_EVENTS:
+
+                async def _handler(_ev: str = ev_name, **kwargs: Any) -> None:
+                    safe_payload = {
+                        k: _normalize_sse_value(v) for k, v in kwargs.items()
+                    }
+                    if _ev == "bridge.message" and "text" in safe_payload:
+                        txt = str(safe_payload["text"] or "")
+                        safe_payload["text"] = (
+                            "***" if log.contains_sensitive(txt) else txt[:120]
+                        )
+                    _enqueue_event(_ev, safe_payload)
+
+                event_bus.on(ev_name, _handler)
+                registered_handlers.append((ev_name, _handler))
+
+        async def _generator():
+            try:
+                yield f"event: connected\ndata: {json.dumps({'ts': time.time()})}\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    sent_any = False
+                    while not log_q.empty():
+                        entry = log_q.get_nowait()
+                        yield f"event: log\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n"
+                        sent_any = True
+                    while not evt_q.empty():
+                        ev_name, payload = evt_q.get_nowait()
+                        data = json.dumps(
+                            {"event": ev_name, "ts": time.time(), **payload},
+                            ensure_ascii=False,
+                            default=str,
+                        )
+                        yield f"event: {ev_name}\ndata: {data}\n\n"
+                        sent_any = True
+                    if sent_any:
+                        await asyncio.sleep(0.05)
+                        continue
+                    log_task = asyncio.create_task(log_q.get())
+                    evt_task = asyncio.create_task(evt_q.get())
+                    done, pending = await asyncio.wait(
+                        {log_task, evt_task},
+                        timeout=15.0,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for task in pending:
+                        task.cancel()
+                    if not done:
+                        yield ": ping\n\n"
+                        continue
+                    for task in done:
+                        if task is log_task:
+                            entry = task.result()
+                            yield f"event: log\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n"
+                        elif task is evt_task:
+                            ev_name, payload = task.result()
+                            data = json.dumps(
+                                {"event": ev_name, "ts": time.time(), **payload},
+                                ensure_ascii=False,
+                                default=str,
+                            )
+                            yield f"event: {ev_name}\ndata: {data}\n\n"
+            finally:
+                log.unsubscribe_logs(log_q)
+                if event_bus is not None:
+                    for ev_name, handler in registered_handlers:
+                        event_bus.off(ev_name, handler)
+
+        return StreamingResponse(
+            _generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     # ------------------------------------------------------------------
     # Full reload + deprecated alias
     # ------------------------------------------------------------------
@@ -688,6 +1499,46 @@ def build_admin_app(
                 "use": f"/_nextbridge/admin/drivers/{instance_id}/restart",
             }
         )
+
+    # ------------------------------------------------------------------
+    # Built-in shadcn/ui WebUI static serving
+    # ------------------------------------------------------------------
+    if webui_enabled:
+
+        @app.get("/ui", include_in_schema=False)
+        async def _ui_redirect(request: Request) -> RedirectResponse:
+            return RedirectResponse(url=request.url.path + "/", status_code=307)
+
+        @app.get("/ui/{asset_path:path}", include_in_schema=False)
+        async def _ui_static(asset_path: str) -> Response:
+            index_file = assets_root / "index.html"
+            if not index_file.is_file():
+                return HTMLResponse(
+                    _WEBUI_MISSING_HTML, headers={"Cache-Control": "no-store"}
+                )
+            if asset_path:
+                candidate = (assets_root / asset_path).resolve()
+                if not candidate.is_relative_to(assets_root):
+                    raise HTTPException(status_code=404)
+                if candidate.is_file():
+                    media_type, _ = mimetypes.guess_type(str(candidate))
+                    cache_ctrl = (
+                        "public, max-age=31536000, immutable"
+                        if asset_path.startswith("assets/")
+                        else "no-cache"
+                    )
+                    return FileResponse(
+                        candidate,
+                        media_type=media_type or "application/octet-stream",
+                        headers={"Cache-Control": cache_ctrl},
+                    )
+                if "." in Path(asset_path).name:
+                    raise HTTPException(status_code=404)
+            return FileResponse(
+                index_file,
+                media_type="text/html; charset=utf-8",
+                headers={"Cache-Control": "no-cache"},
+            )
 
     logger.info("Admin API routes registered (/_nextbridge/*)")
     return app
