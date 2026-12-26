@@ -44,9 +44,11 @@ import {
 } from "@/components/ui/collapsible";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -57,6 +59,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -69,6 +72,11 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useI18n } from "@/context/i18n-context";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -192,212 +200,229 @@ function ChannelRowCard({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">
-      <div className="flex items-center gap-2">
-        <PlatformTag platform={platformName} />
-        <div className="min-w-0 flex-1">
-          <SmartCombobox
-            options={instanceOptions}
-            value={row.instanceId}
-            allowCustom
-            customLabelPrefix={t("useCustomInstance")}
-            placeholder={t("pickInstance")}
-            ariaLabel={t("instanceLabel")}
-            emptyText={t("commandEmpty")}
-            onValueChange={(nextId) => {
-              onChange({
-                ...row,
-                instanceId: nextId,
-                fields:
-                  nextId && nextId !== row.instanceId
-                    ? defaultFieldsFor(nextId)
-                    : row.fields,
-              });
-            }}
-          />
+    <Card size="sm">
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <PlatformTag platform={platformName} />
+          <div className="min-w-0 flex-1">
+            <SmartCombobox
+              options={instanceOptions}
+              value={row.instanceId}
+              allowCustom
+              customLabelPrefix={t("useCustomInstance")}
+              placeholder={t("pickInstance")}
+              ariaLabel={t("instanceLabel")}
+              emptyText={t("commandEmpty")}
+              onValueChange={(nextId) => {
+                onChange({
+                  ...row,
+                  instanceId: nextId,
+                  fields:
+                    nextId && nextId !== row.instanceId
+                      ? defaultFieldsFor(nextId)
+                      : row.fields,
+                });
+              }}
+            />
+          </div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={onRemove}
+                  aria-label={t("delete")}
+                />
+              }
+            >
+              <Trash2Icon />
+            </TooltipTrigger>
+            <TooltipContent>{t("delete")}</TooltipContent>
+          </Tooltip>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={onRemove}
-          aria-label={t("delete")}
-        >
-          <Trash2Icon />
-        </Button>
-      </div>
 
-      <div className="flex flex-col gap-2">
-        {row.fields.map((field, fIdx) => {
-          const hint = platformInfo?.channel_fields.find((h) => h.key === field.key);
-          const fieldDoc = platformDoc?.channelFieldDocs[field.key];
-          return (
-            <div key={fIdx} className="flex flex-col gap-1">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="sm:w-44 sm:shrink-0">
-                  <SmartCombobox
-                    options={keyOptions}
-                    value={field.key}
-                    allowCustom
-                    customLabelPrefix={t("useCustomKey")}
-                    placeholder={t("pickFieldKey")}
-                    emptyText={t("commandEmpty")}
-                    onValueChange={(nextKey) => {
-                      const nextFields = row.fields.slice();
-                      nextFields[fIdx] = { ...field, key: nextKey };
-                      onChange({ ...row, fields: nextFields });
-                    }}
-                  />
+        <div className="flex flex-col gap-2">
+          {row.fields.map((field, fIdx) => {
+            const hint = platformInfo?.channel_fields.find((h) => h.key === field.key);
+            const fieldDoc = platformDoc?.channelFieldDocs[field.key];
+            return (
+              <div key={fIdx} className="flex flex-col gap-1">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="sm:w-44 sm:shrink-0">
+                    <SmartCombobox
+                      options={keyOptions}
+                      value={field.key}
+                      allowCustom
+                      customLabelPrefix={t("useCustomKey")}
+                      placeholder={t("pickFieldKey")}
+                      emptyText={t("commandEmpty")}
+                      onValueChange={(nextKey) => {
+                        const nextFields = row.fields.slice();
+                        nextFields[fIdx] = { ...field, key: nextKey };
+                        onChange({ ...row, fields: nextFields });
+                      }}
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Input
+                      className="font-mono text-xs"
+                      value={field.value}
+                      placeholder={hint?.placeholder || field.key || "value"}
+                      onChange={(e) => {
+                        const nextFields = row.fields.slice();
+                        nextFields[fIdx] = { ...field, value: e.target.value };
+                        onChange({ ...row, fields: nextFields });
+                      }}
+                    />
+                    {row.fields.length > 1 && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() =>
+                                onChange({
+                                  ...row,
+                                  fields: row.fields.filter((_, i) => i !== fIdx),
+                                })
+                              }
+                              aria-label={t("delete")}
+                            />
+                          }
+                        >
+                          <XIcon />
+                        </TooltipTrigger>
+                        <TooltipContent>{t("delete")}</TooltipContent>
+                      </Tooltip>
+                    )}
+                  </div>
                 </div>
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <Input
-                    className="font-mono text-xs"
-                    value={field.value}
-                    placeholder={hint?.placeholder || field.key || "value"}
-                    onChange={(e) => {
-                      const nextFields = row.fields.slice();
-                      nextFields[fIdx] = { ...field, value: e.target.value };
-                      onChange({ ...row, fields: nextFields });
-                    }}
-                  />
-                  {row.fields.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() =>
-                        onChange({
-                          ...row,
-                          fields: row.fields.filter((_, i) => i !== fIdx),
-                        })
-                      }
-                      aria-label={t("delete")}
-                    >
-                      <XIcon />
-                    </Button>
-                  )}
-                </div>
+                {fieldDoc && (
+                  <p className="pl-1 text-xs text-muted-foreground">
+                    {fieldDoc[lang]}
+                  </p>
+                )}
               </div>
-              {fieldDoc && (
-                <p className="pl-1 text-xs text-muted-foreground">
-                  {fieldDoc[lang]}
-                </p>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
 
-        <div className="flex items-center justify-between pt-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() =>
-              onChange({
-                ...row,
-                fields: [...row.fields, { key: "", value: "" }],
-              })
-            }
-          >
-            <PlusIcon data-icon="inline-start" />
-            {t("addField")}
-          </Button>
-          {platformDoc && (
-            <DocsLinkButton
-              slug={platformDoc.docSlug}
-              variant="link"
-              size="xs"
-              label={platformDoc.short + " " + t("openDocs")}
-            />
-          )}
-        </div>
-      </div>
-
-      {ruleType === "connect" && (
-        <Collapsible open={overrideOpen} onOpenChange={setOverrideOpen}>
-          <CollapsibleTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="w-full justify-between text-muted-foreground"
+          <div className="flex items-center justify-between pt-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                onChange({
+                  ...row,
+                  fields: [...row.fields, { key: "", value: "" }],
+                })
+              }
+            >
+              <PlusIcon data-icon="inline-start" />
+              {t("addField")}
+            </Button>
+            {platformDoc && (
+              <DocsLinkButton
+                slug={platformDoc.docSlug}
+                variant="link"
+                size="sm"
+                label={platformDoc.short + " " + t("openDocs")}
               />
-            }
-          >
-            <span>{t("perChannelOverride")}</span>
-            <ChevronDownIcon
-              className={cn(
-                "transition-transform",
-                overrideOpen && "rotate-180",
-              )}
-            />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="mt-2 flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
-              <p className="text-xs text-muted-foreground">
-                {t("perChannelOverrideDesc")}
-              </p>
-              <FieldGroup className="gap-3">
-                <Field>
-                  <FieldLabel className="font-mono text-xs">msg_format</FieldLabel>
-                  <Input
-                    className="font-mono text-xs"
-                    placeholder="{user}: {msg}"
-                    value={String(row.msgOverride.msg_format ?? "")}
-                    onChange={(e) =>
-                      onChange({
-                        ...row,
-                        msgOverride: {
-                          ...row.msgOverride,
-                          msg_format: e.target.value,
-                        },
-                      })
-                    }
-                  />
-                </Field>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            )}
+          </div>
+        </div>
+
+        {ruleType === "connect" && (
+          <Collapsible open={overrideOpen} onOpenChange={setOverrideOpen}>
+            <CollapsibleTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-between text-muted-foreground"
+                />
+              }
+            >
+              <span>{t("perChannelOverride")}</span>
+              <ChevronDownIcon
+                data-icon="inline-end"
+                className={cn(
+                  "transition-transform",
+                  overrideOpen && "rotate-180",
+                )}
+              />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-2 flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
+                <p className="text-xs text-muted-foreground">
+                  {t("perChannelOverrideDesc")}
+                </p>
+                <FieldGroup className="gap-3">
                   <Field>
-                    <FieldLabel className="font-mono text-xs">webhook_title</FieldLabel>
+                    <FieldLabel className="font-mono text-xs">msg_format</FieldLabel>
                     <Input
                       className="font-mono text-xs"
-                      placeholder="{user} @ {from}"
-                      value={String(row.msgOverride.webhook_title ?? "")}
+                      placeholder="{user}: {msg}"
+                      value={String(row.msgOverride.msg_format ?? "")}
                       onChange={(e) =>
                         onChange({
                           ...row,
                           msgOverride: {
                             ...row.msgOverride,
-                            webhook_title: e.target.value,
+                            msg_format: e.target.value,
                           },
                         })
                       }
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel className="font-mono text-xs">webhook_avatar</FieldLabel>
-                    <Input
-                      className="font-mono text-xs"
-                      placeholder="{user_avatar}"
-                      value={String(row.msgOverride.webhook_avatar ?? "")}
-                      onChange={(e) =>
-                        onChange({
-                          ...row,
-                          msgOverride: {
-                            ...row.msgOverride,
-                            webhook_avatar: e.target.value,
-                          },
-                        })
-                      }
-                    />
-                  </Field>
-                </div>
-              </FieldGroup>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-    </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel className="font-mono text-xs">webhook_title</FieldLabel>
+                      <Input
+                        className="font-mono text-xs"
+                        placeholder="{user} @ {from}"
+                        value={String(row.msgOverride.webhook_title ?? "")}
+                        onChange={(e) =>
+                          onChange({
+                            ...row,
+                            msgOverride: {
+                              ...row.msgOverride,
+                              webhook_title: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel className="font-mono text-xs">webhook_avatar</FieldLabel>
+                      <Input
+                        className="font-mono text-xs"
+                        placeholder="{user_avatar}"
+                        value={String(row.msgOverride.webhook_avatar ?? "")}
+                        onChange={(e) =>
+                          onChange({
+                            ...row,
+                            msgOverride: {
+                              ...row.msgOverride,
+                              webhook_avatar: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                </FieldGroup>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -729,7 +754,7 @@ export function RuleEditorSheet({
           <Button
             type="button"
             variant="outline"
-            size="xs"
+            size="sm"
             onClick={() =>
               setRows((prev) => [
                 ...prev,
@@ -787,7 +812,7 @@ export function RuleEditorSheet({
               </SheetTitle>
               <SheetDescription>{t("ruleEditorDesc")}</SheetDescription>
             </div>
-            <DocsLinkButton slug="rules" variant="outline" size="xs" />
+            <DocsLinkButton slug="rules" variant="outline" size="sm" />
           </div>
         </SheetHeader>
 
@@ -815,7 +840,7 @@ export function RuleEditorSheet({
                       <Button
                         type="button"
                         variant="outline"
-                        size="xs"
+                        size="sm"
                         onClick={() => {
                           void onSaved();
                           onOpenChange(false);
@@ -826,7 +851,7 @@ export function RuleEditorSheet({
                       <Button
                         type="button"
                         variant="destructive"
-                        size="xs"
+                        size="sm"
                         onClick={() => void onSave(true)}
                       >
                         {t("forceOverwrite")}
@@ -872,43 +897,46 @@ export function RuleEditorSheet({
 
                 <Field>
                   <FieldLabel>{t("ruleTypeLabel")}</FieldLabel>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <RadioGroup
+                    value={ruleType}
+                    onValueChange={(next) => {
+                      if (next === "connect" || next === "forward") {
+                        setRuleType(next);
+                      }
+                    }}
+                    className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                  >
                     {(["connect", "forward"] as const).map((tp) => {
-                      const active = ruleType === tp;
+                      const radioId = `nb-rule-type-${tp}`;
                       return (
-                        <button
-                          key={tp}
-                          type="button"
-                          onClick={() => setRuleType(tp)}
-                          className={cn(
-                            "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors",
-                            active
-                              ? "border-primary bg-muted/60"
-                              : "border-border bg-background hover:bg-muted/30",
-                          )}
-                        >
-                          <div className="flex items-center gap-1.5 whitespace-nowrap text-sm font-medium">
-                            {tp === "connect" ? (
-                              <ArrowLeftRightIcon className="size-4 shrink-0" />
-                            ) : (
-                              <ArrowRightIcon className="size-4 shrink-0" />
-                            )}
-                            <span>
-                              {tp === "connect" ? t("typeConnect") : t("typeForward")}
-                            </span>
-                            <Badge variant="outline" className="ml-1 font-mono text-[10px]">
-                              {tp}
-                            </Badge>
-                          </div>
-                          <span className="text-xs text-muted-foreground">
-                            {tp === "connect"
-                              ? t("connectExplain")
-                              : t("forwardExplain")}
-                          </span>
-                        </button>
+                        <FieldLabel key={tp} htmlFor={radioId}>
+                          <Field orientation="horizontal">
+                            <FieldContent>
+                              <FieldTitle className="whitespace-nowrap">
+                                {tp === "connect" ? (
+                                  <ArrowLeftRightIcon className="size-4 shrink-0" />
+                                ) : (
+                                  <ArrowRightIcon className="size-4 shrink-0" />
+                                )}
+                                <span>
+                                  {tp === "connect" ? t("typeConnect") : t("typeForward")}
+                                </span>
+                                <Badge variant="outline" className="ml-1 font-mono text-[10px]">
+                                  {tp}
+                                </Badge>
+                              </FieldTitle>
+                              <FieldDescription className="text-xs">
+                                {tp === "connect"
+                                  ? t("connectExplain")
+                                  : t("forwardExplain")}
+                              </FieldDescription>
+                            </FieldContent>
+                            <RadioGroupItem id={radioId} value={tp} />
+                          </Field>
+                        </FieldLabel>
                       );
                     })}
-                  </div>
+                  </RadioGroup>
                 </Field>
               </FieldGroup>
 
@@ -977,7 +1005,7 @@ export function RuleEditorSheet({
                   <h3 className="text-sm font-medium">{t("formatTitle")}</h3>
                   <Popover>
                     <PopoverTrigger
-                      render={<Button type="button" variant="outline" size="xs" />}
+                      render={<Button type="button" variant="outline" size="sm" />}
                     >
                       <SparklesIcon data-icon="inline-start" />
                       {t("insertVar")}
@@ -993,9 +1021,10 @@ export function RuleEditorSheet({
                       </PopoverHeader>
                       <div className="mt-1 flex max-h-72 flex-col gap-0.5 overflow-y-auto">
                         {RULE_TEMPLATE_VARS.map((v) => (
-                          <button
+                          <Button
                             key={v.label}
                             type="button"
+                            variant="ghost"
                             onClick={() =>
                               setMsgFormat((prev) =>
                                 v.isPreset
@@ -1003,15 +1032,15 @@ export function RuleEditorSheet({
                                   : `${prev}${prev ? " " : ""}${v.token}`,
                               )
                             }
-                            className="flex flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                            className="h-auto w-full flex-col items-start gap-0.5 px-2.5 py-2 text-left whitespace-normal"
                           >
                             <span className="font-mono text-xs font-medium">
                               {v.label}
                             </span>
-                            <span className="text-xs text-muted-foreground">
+                            <span className="text-xs font-normal text-muted-foreground">
                               {v.desc[lang]}
                             </span>
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     </PopoverContent>

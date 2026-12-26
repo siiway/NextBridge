@@ -32,6 +32,11 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
 import {
@@ -419,27 +424,39 @@ export default function CodeEditorInner({
             )}
           </div>
           <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant={wrapLines ? "secondary" : "ghost"}
-              size="icon-xs"
-              title={t("editorWrap")}
-              aria-label={t("editorWrap")}
-              aria-pressed={wrapLines}
-              onClick={() => setWrapLines((v) => !v)}
-            >
-              <WrapTextIcon />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              title={t("editorCopy")}
-              aria-label={t("editorCopy")}
-              onClick={() => void handleCopy()}
-            >
-              {copied ? <CheckIcon className="text-status-healthy" /> : <CopyIcon />}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant={wrapLines ? "secondary" : "ghost"}
+                    size="icon-xs"
+                    aria-label={t("editorWrap")}
+                    aria-pressed={wrapLines}
+                    onClick={() => setWrapLines((v) => !v)}
+                  />
+                }
+              >
+                <WrapTextIcon />
+              </TooltipTrigger>
+              <TooltipContent>{t("editorWrap")}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("editorCopy")}
+                    onClick={() => void handleCopy()}
+                  />
+                }
+              >
+                {copied ? <CheckIcon className="text-status-healthy" /> : <CopyIcon />}
+              </TooltipTrigger>
+              <TooltipContent>{t("editorCopy")}</TooltipContent>
+            </Tooltip>
           </div>
         </div>
       )}

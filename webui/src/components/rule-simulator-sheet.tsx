@@ -24,6 +24,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Item, ItemContent } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -171,27 +172,27 @@ export function RuleSimulatorSheet({
         </SheetHeader>
 
         <div className="nb-scroll-stable flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
-          {prefillOptions.length > 0 && (
-            <Field>
-              <FieldLabel>{t("simPrefill")}</FieldLabel>
-              <SmartCombobox
-                options={prefillOptions}
-                value=""
-                placeholder={t("simPrefillPlaceholder")}
-                emptyText={t("commandEmpty")}
-                onValueChange={(sig) => {
-                  const [inst, key, val] = sig.split("::");
-                  if (inst) {
-                    setInstanceId(inst);
-                    setChannelKey(key ?? "");
-                    setChannelValue(val ?? "");
-                  }
-                }}
-              />
-            </Field>
-          )}
-
           <FieldGroup>
+            {prefillOptions.length > 0 && (
+              <Field>
+                <FieldLabel>{t("simPrefill")}</FieldLabel>
+                <SmartCombobox
+                  options={prefillOptions}
+                  value=""
+                  placeholder={t("simPrefillPlaceholder")}
+                  emptyText={t("commandEmpty")}
+                  onValueChange={(sig) => {
+                    const [inst, key, val] = sig.split("::");
+                    if (inst) {
+                      setInstanceId(inst);
+                      setChannelKey(key ?? "");
+                      setChannelValue(val ?? "");
+                    }
+                  }}
+                />
+              </Field>
+            )}
+
             <Field>
               <FieldLabel>{t("simSource")}</FieldLabel>
               <SmartCombobox
@@ -328,52 +329,51 @@ export function RuleSimulatorSheet({
                           {t("simDeliveries")}
                         </span>
                         {r.deliveries.map((d, idx) => (
-                          <div
-                            key={idx}
-                            className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-2.5 text-xs"
-                          >
-                            <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                              <span className="flex shrink-0 items-center gap-1.5 font-medium">
-                                <span>→</span>
-                                <PlatformIcon
-                                  platform={d.target_platform}
-                                  className="size-3.5"
-                                />
-                                <span>
-                                  {d.target_instance} ({d.target_platform})
+                          <Item key={idx} variant="muted" size="sm">
+                            <ItemContent className="gap-1.5 text-xs">
+                              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                                <span className="flex shrink-0 items-center gap-1.5 font-medium">
+                                  <span>→</span>
+                                  <PlatformIcon
+                                    platform={d.target_platform}
+                                    className="size-3.5"
+                                  />
+                                  <span>
+                                    {d.target_instance} ({d.target_platform})
+                                  </span>
                                 </span>
-                              </span>
-                              <span className="min-w-0 break-all font-mono text-[11px] text-muted-foreground">
-                                {JSON.stringify(d.target_channel)}
-                              </span>
-                            </div>
-                            {d.blocked_sensitive ? (
-                              <Alert variant="destructive" className="py-2">
-                                <AlertCircleIcon />
-                                <AlertTitle className="text-xs">
-                                  {t("simSensitiveWarn")}
-                                </AlertTitle>
-                              </Alert>
-                            ) : (
-                              <div className="flex flex-col gap-1">
-                                {d.rich_header && (
-                                  <div className="border-l-2 border-primary pl-2">
-                                    <div className="font-medium">
-                                      {d.rich_header.title}
-                                    </div>
-                                    {d.rich_header.content && (
-                                      <div className="text-muted-foreground">
-                                        {d.rich_header.content}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                                <p className="whitespace-pre-wrap text-sm">
-                                  {d.formatted_text}
-                                </p>
+                                <span className="min-w-0 break-all font-mono text-[11px] text-muted-foreground">
+                                  {JSON.stringify(d.target_channel)}
+                                </span>
                               </div>
-                            )}
-                          </div>
+                              {d.blocked_sensitive ? (
+                                <Alert variant="destructive" className="py-2">
+                                  <AlertCircleIcon />
+                                  <AlertTitle className="text-xs">
+                                    {t("simSensitiveWarn")}
+                                  </AlertTitle>
+                                </Alert>
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {d.rich_header && (
+                                    <div className="border-l-2 border-primary pl-2">
+                                      <div className="font-medium">
+                                        {d.rich_header.title}
+                                      </div>
+                                      {d.rich_header.content && (
+                                        <div className="text-muted-foreground">
+                                          {d.rich_header.content}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                  <p className="whitespace-pre-wrap text-sm">
+                                    {d.formatted_text}
+                                  </p>
+                                </div>
+                              )}
+                            </ItemContent>
+                          </Item>
                         ))}
                       </CardContent>
                     )}

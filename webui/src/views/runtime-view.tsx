@@ -50,6 +50,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  Field,
+  FieldLabel,
+} from "@/components/ui/field";
+import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -57,6 +61,11 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { api, ApiError } from "@/lib/api";
@@ -243,11 +252,17 @@ export function RuntimeView({
           <TabsList>
             <TabsTrigger value="drivers">
               <CpuIcon data-icon="inline-start" />
-              {t("tabDrivers")} ({Object.keys(data.drivers).length})
+              <span>{t("tabDrivers")}</span>
+              <Badge variant="secondary" className="ml-1 font-mono text-[11px] tabular-nums">
+                {Object.keys(data.drivers).length}
+              </Badge>
             </TabsTrigger>
             <TabsTrigger value="plugins">
               <PuzzleIcon data-icon="inline-start" />
-              {t("tabPlugins")} ({Object.keys(data.plugins).length})
+              <span>{t("tabPlugins")}</span>
+              <Badge variant="secondary" className="ml-1 font-mono text-[11px] tabular-nums">
+                {Object.keys(data.plugins).length}
+              </Badge>
             </TabsTrigger>
           </TabsList>
 
@@ -338,7 +353,7 @@ export function RuntimeView({
                       )}
                     </CardContent>
 
-                    <CardFooter className="flex items-center gap-1 border-t pt-3">
+                    <CardFooter className="flex flex-wrap items-center gap-1.5">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -373,17 +388,24 @@ export function RuntimeView({
                         )}
                         {t("quickRestart")}
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="ml-auto text-muted-foreground hover:text-destructive"
-                        aria-label={t("delete")}
-                        onClick={() =>
-                          setDeleteTarget({ platform: st.platform, instanceId: id })
-                        }
-                      >
-                        <Trash2Icon />
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="ml-auto text-muted-foreground hover:text-destructive"
+                              aria-label={t("delete")}
+                              onClick={() =>
+                                setDeleteTarget({ platform: st.platform, instanceId: id })
+                              }
+                            />
+                          }
+                        >
+                          <Trash2Icon />
+                        </TooltipTrigger>
+                        <TooltipContent>{t("delete")}</TooltipContent>
+                      </Tooltip>
                     </CardFooter>
                   </Card>
                 );
@@ -441,19 +463,23 @@ export function RuntimeView({
                       </CardContent>
                     )}
 
-                    <CardFooter className="mt-auto flex items-center justify-between border-t pt-3">
-                      <label className="flex items-center gap-2 text-xs">
+                    <CardFooter className="mt-auto flex items-center justify-between">
+                      <Field orientation="horizontal" className="w-auto">
                         <Switch
+                          id={`plugin-switch-${name}`}
                           checked={isEnabled}
                           disabled={busy}
                           onCheckedChange={(checked) =>
                             void runPluginAction(name, checked ? "enable" : "disable")
                           }
                         />
-                        <span>
+                        <FieldLabel
+                          htmlFor={`plugin-switch-${name}`}
+                          className="text-xs font-normal"
+                        >
                           {isEnabled ? t("stateEnabled") : t("stateDisabled")}
-                        </span>
-                      </label>
+                        </FieldLabel>
+                      </Field>
                       <Button
                         variant="ghost"
                         size="sm"

@@ -1,6 +1,5 @@
 import * as React from "react";
-import { PauseIcon, PlayIcon, XIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ArrowLeftRightIcon, PauseIcon, PlayIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,6 +15,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
 import { getPlatformDoc } from "@/lib/docs-catalog";
@@ -24,7 +28,6 @@ import type {
   LiveBridgeMessageEvent,
   RuleObject,
 } from "@/lib/types";
-import { ArrowLeftRightIcon } from "lucide-react";
 import { getPlatformIconSrc, isDarkInkPlatform } from "./platform-icon";
 
 interface GraphNode {
@@ -249,21 +252,25 @@ export function TopologyGraph({
         <CardDescription>{t("topologyDesc")}</CardDescription>
         <CardAction className="flex items-center gap-2">
           {selectedNode && (
-            <Badge variant="secondary" className="gap-1.5 font-mono text-xs">
-              <span>{selectedNode}</span>
-              <button
-                type="button"
-                className="rounded-sm opacity-70 transition-opacity hover:opacity-100"
-                onClick={() => onSelectNode(null)}
-                aria-label={t("topologyClear")}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onSelectNode(null)}
+                    aria-label={t("topologyClear")}
+                  />
+                }
               >
-                <XIcon className="size-3" />
-              </button>
-            </Badge>
+                <span className="font-mono">{selectedNode}</span>
+                <XIcon data-icon="inline-end" />
+              </TooltipTrigger>
+              <TooltipContent>{t("topologyClear")}</TooltipContent>
+            </Tooltip>
           )}
           <Button
             variant="outline"
-            size="sm"
             aria-label={motionEnabled ? t("topologyPause") : t("topologyResume")}
             onClick={() => setMotionEnabled(!motionEnabled)}
           >

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -25,6 +26,11 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
@@ -66,28 +72,35 @@ export function LoginView() {
 
   return (
     <div className="relative flex min-h-svh flex-col items-center justify-center bg-muted/40 p-6">
-      <div className="absolute top-4 right-4 flex items-center gap-1.5">
-        <Button variant="ghost" size="sm" onClick={toggleLang}>
+      <div className="absolute top-4 right-4 flex items-center gap-2">
+        <Button variant="ghost" onClick={toggleLang}>
           <LanguagesIcon data-icon="inline-start" />
           {t("switchLang")}
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={toggleQuick}
-          aria-label={t("switchTheme")}
-          title={t("switchTheme")}
-        >
-          {resolvedScheme === "dark" ? <SunIcon /> : <MoonIcon />}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleQuick}
+                aria-label={t("switchTheme")}
+              />
+            }
+          >
+            {resolvedScheme === "dark" ? <SunIcon /> : <MoonIcon />}
+          </TooltipTrigger>
+          <TooltipContent>{t("switchTheme")}</TooltipContent>
+        </Tooltip>
       </div>
 
-      <Card className="w-full max-w-sm">
+      <Card className="nb-view-enter w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex items-center justify-center">
             <BrandLogo className="size-10" />
           </div>
           <CardTitle className="text-xl">{t("loginTitle")}</CardTitle>
+          <CardDescription>{t("loginDesc")}</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -100,11 +113,12 @@ export function LoginView() {
                 </Alert>
               )}
 
-              <Field>
+              <Field data-invalid={Boolean(error) || undefined}>
                 <FieldLabel htmlFor="nb-username">{t("username")}</FieldLabel>
                 <Input
                   id="nb-username"
                   autoComplete="username"
+                  aria-invalid={Boolean(error) || undefined}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
@@ -112,13 +126,14 @@ export function LoginView() {
                 />
               </Field>
 
-              <Field>
+              <Field data-invalid={Boolean(error) || undefined}>
                 <FieldLabel htmlFor="nb-password">{t("password")}</FieldLabel>
                 <InputGroup>
                   <InputGroupInput
                     id="nb-password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
+                    aria-invalid={Boolean(error) || undefined}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -142,6 +157,7 @@ export function LoginView() {
           <Button
             type="submit"
             form="nb-login-form"
+            size="lg"
             className="w-full"
             disabled={busy || !username.trim() || !password}
           >

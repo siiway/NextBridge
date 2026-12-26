@@ -37,6 +37,7 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  FieldSeparator,
   FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -208,94 +209,96 @@ export function SettingsView() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="appearance">
+        <TabsContent value="appearance" className="nb-view-enter">
           <Card>
             <CardHeader>
               <CardTitle>{t("appearanceTitle")}</CardTitle>
               <CardDescription>{t("appearanceDesc")}</CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-6">
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle id="nb-theme-label">{t("themeLabel")}</FieldTitle>
-                  <FieldDescription>
-                    {t("themeSystem")} (
-                    {systemScheme === "dark" ? t("currentlyDark") : t("currentlyLight")}
-                    )
-                  </FieldDescription>
-                </FieldContent>
-                <ToggleGroup
-                  aria-labelledby="nb-theme-label"
-                  variant="outline"
-                  spacing={0}
-                  value={[mode]}
-                  onValueChange={(vals) => {
-                    const next = vals[0] as ThemeMode | undefined;
-                    if (next === "system" || next === "light" || next === "dark") {
-                      setMode(next);
-                    }
-                  }}
-                >
-                  <ToggleGroupItem value="system">
-                    <MonitorIcon data-icon="inline-start" />
-                    {t("themeSystem")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="light">
-                    <SunIcon data-icon="inline-start" />
-                    {t("themeLight")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="dark">
-                    <MoonIcon data-icon="inline-start" />
-                    {t("themeDark")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </Field>
+            <CardContent>
+              <FieldGroup>
+                <Field orientation="responsive">
+                  <FieldContent>
+                    <FieldTitle id="nb-theme-label">{t("themeLabel")}</FieldTitle>
+                    <FieldDescription>
+                      {t("themeSystem")} (
+                      {systemScheme === "dark" ? t("currentlyDark") : t("currentlyLight")}
+                      )
+                    </FieldDescription>
+                  </FieldContent>
+                  <ToggleGroup
+                    aria-labelledby="nb-theme-label"
+                    variant="outline"
+                    spacing={0}
+                    value={[mode]}
+                    onValueChange={(vals) => {
+                      const next = vals[0] as ThemeMode | undefined;
+                      if (next === "system" || next === "light" || next === "dark") {
+                        setMode(next);
+                      }
+                    }}
+                  >
+                    <ToggleGroupItem value="system">
+                      <MonitorIcon data-icon="inline-start" />
+                      {t("themeSystem")}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="light">
+                      <SunIcon data-icon="inline-start" />
+                      {t("themeLight")}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="dark">
+                      <MoonIcon data-icon="inline-start" />
+                      {t("themeDark")}
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
 
-              <Separator />
+                <FieldSeparator />
 
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle id="nb-lang-label">{t("langLabel")}</FieldTitle>
-                </FieldContent>
-                <ToggleGroup
-                  aria-labelledby="nb-lang-label"
-                  variant="outline"
-                  spacing={0}
-                  value={[lang]}
-                  onValueChange={(vals) => {
-                    const next = vals[0] as Lang | undefined;
-                    if (next === "zh" || next === "en") setLang(next);
-                  }}
-                >
-                  <ToggleGroupItem value="zh">简体中文</ToggleGroupItem>
-                  <ToggleGroupItem value="en">English</ToggleGroupItem>
-                </ToggleGroup>
-              </Field>
+                <Field orientation="responsive">
+                  <FieldContent>
+                    <FieldTitle id="nb-lang-label">{t("langLabel")}</FieldTitle>
+                  </FieldContent>
+                  <ToggleGroup
+                    aria-labelledby="nb-lang-label"
+                    variant="outline"
+                    spacing={0}
+                    value={[lang]}
+                    onValueChange={(vals) => {
+                      const next = vals[0] as Lang | undefined;
+                      if (next === "zh" || next === "en") setLang(next);
+                    }}
+                  >
+                    <ToggleGroupItem value="zh">简体中文</ToggleGroupItem>
+                    <ToggleGroupItem value="en">English</ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
 
-              <Separator />
+                <FieldSeparator />
 
-              <Field orientation="horizontal">
-                <FieldContent>
-                  <FieldLabel htmlFor="nb-motion-switch">{t("motionLabel")}</FieldLabel>
-                  <FieldDescription>{t("motionDesc")}</FieldDescription>
-                </FieldContent>
-                <Switch
-                  id="nb-motion-switch"
-                  checked={motionEnabled}
-                  onCheckedChange={setMotionEnabled}
-                />
-              </Field>
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldLabel htmlFor="nb-motion-switch">{t("motionLabel")}</FieldLabel>
+                    <FieldDescription>{t("motionDesc")}</FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    id="nb-motion-switch"
+                    checked={motionEnabled}
+                    onCheckedChange={setMotionEnabled}
+                  />
+                </Field>
+              </FieldGroup>
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="hot">
+        <TabsContent value="hot" className="nb-view-enter">
           <Card>
             <CardHeader>
               <CardTitle>{t("hotConfigTitle")}</CardTitle>
               <CardDescription>{t("hotConfigDesc")}</CardDescription>
               <CardAction>
-                <DocsLinkButton slug={hotReloadAnchor} size="xs" />
+                <DocsLinkButton slug={hotReloadAnchor} size="sm" />
               </CardAction>
             </CardHeader>
             <CardContent>
@@ -376,7 +379,7 @@ export function SettingsView() {
                 </div>
               </FieldGroup>
             </CardContent>
-            <CardFooter className="border-t pt-4">
+            <CardFooter>
               <Button disabled={savingHot} onClick={() => void saveHotConfig()}>
                 {savingHot && <Spinner data-icon="inline-start" />}
                 {savingHot ? t("saving") : t("saveHotConfig")}
@@ -385,7 +388,7 @@ export function SettingsView() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="raw" className="flex flex-col gap-5">
+        <TabsContent value="raw" className="nb-view-enter flex flex-col gap-5">
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center gap-2">
@@ -441,7 +444,7 @@ export function SettingsView() {
               />
             </CardContent>
 
-            <CardFooter className="flex flex-wrap gap-2 border-t pt-4">
+            <CardFooter className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 disabled={rawBusy}
@@ -495,7 +498,7 @@ export function SettingsView() {
                           <DocsLinkButton
                             slug={sec.anchor[lang]}
                             variant="ghost"
-                            size="xs"
+                            size="sm"
                           />
                         </div>
                       </div>

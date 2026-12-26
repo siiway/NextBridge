@@ -26,13 +26,13 @@ export function DocsLinkButton({
   slug,
   label,
   variant = "outline",
-  size = "sm",
+  size = "default",
   className,
 }: {
   slug: string;
   label?: string;
   variant?: "outline" | "ghost" | "link" | "secondary";
-  size?: "sm" | "xs" | "default";
+  size?: "xs" | "sm" | "default" | "lg";
   className?: string;
 }) {
   const { lang, t } = useI18n();
@@ -74,7 +74,7 @@ export function ConfigHelpPopover({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="text-muted-foreground hover:text-foreground"
+            className="size-6 text-muted-foreground hover:text-foreground"
             aria-label={title}
           />
         }
@@ -105,8 +105,8 @@ export function ConfigHelpPopover({
           </div>
         )}
         {docSlug && (
-          <div className="mt-2 flex justify-end">
-            <DocsLinkButton slug={docSlug} variant="ghost" size="xs" />
+          <div className="flex justify-end">
+            <DocsLinkButton slug={docSlug} variant="ghost" size="sm" />
           </div>
         )}
       </PopoverContent>

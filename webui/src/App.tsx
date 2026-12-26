@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { AppShell } from "@/components/app-shell";
 import { BrandLogo } from "@/components/brand-logo";
 import { CommandPalette } from "@/components/command-palette";
@@ -81,6 +82,18 @@ function getActiveNav(
   return route;
 }
 
+function supportsViewTransitions(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    typeof document.startViewTransition === "function"
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function ConsoleApp() {
   const { authState } = useAppData();
   const { resolvedScheme } = useTheme();
@@ -96,61 +109,142 @@ function ConsoleApp() {
   const [focusDriverId, setFocusDriverId] = React.useState("");
   const [triggerAddDriver, setTriggerAddDriver] = React.useState(false);
 
+  const activeNav = getActiveNav(route, runtimeTab, activityTab);
+  const activeNavRef = React.useRef<NavTarget>(activeNav);
+  activeNavRef.current = activeNav;
+  const routeRef = React.useRef<RouteId>(route);
+  routeRef.current = route;
+  const pageContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const hasVT = React.useMemo(supportsViewTransitions, []);
+
+  const runPageTransition = React.useCallback(
+    (update: () => void, { routeChanged }: { routeChanged: boolean }) => {
+      const canVT = supportsViewTransitions() && !prefersReducedMotion();
+      const apply = () => {
+        update();
+        if (routeChanged) {
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }
+      };
+      const focusPage = () => {
+        if (routeChanged) {
+          pageContainerRef.current?.focus({ preventScroll: true });
+        }
+      };
+
+      if (canVT) {
+        const transition = document.startViewTransition(() => {
+          flushSync(apply);
+        });
+        void transition.finished.catch(() => {}).finally(focusPage);
+      } else {
+        apply();
+        requestAnimationFrame(focusPage);
+      }
+    },
+    [],
+  );
+
   React.useEffect(() => {
     const onHash = () => {
       const parsed = parseHashLocation();
-      setRoute(parsed.route);
-      if (parsed.route === "runtime") setRuntimeTab(parsed.runtimeTab);
-      if (parsed.route === "activity") setActivityTab(parsed.activityTab);
+      const nextNav = getActiveNav(parsed.route, parsed.runtimeTab, parsed.activityTab);
+      if (nextNav === activeNavRef.current) return;
+      const routeChanged = parsed.route !== routeRef.current;
+      activeNavRef.current = nextNav;
+      routeRef.current = parsed.route;
+      runPageTransition(
+        () => {
+          setRoute(parsed.route);
+          if (parsed.route === "runtime") setRuntimeTab(parsed.runtimeTab);
+          if (parsed.route === "activity") setActivityTab(parsed.activityTab);
+        },
+        { routeChanged },
+      );
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [runPageTransition]);
 
-  const navigateTarget = React.useCallback((target: NavTarget) => {
-    switch (target) {
-      case "overview":
-        setRoute("overview");
-        break;
-      case "rules":
-        setRoute("rules");
-        break;
-      case "runtime:drivers":
-        setRoute("runtime");
-        setRuntimeTab("drivers");
-        break;
-      case "runtime:plugins":
-        setRoute("runtime");
-        setRuntimeTab("plugins");
-        break;
-      case "activity:logs":
-        setRoute("activity");
-        setActivityTab("logs");
-        break;
-      case "activity:audit":
-        setRoute("activity");
-        setActivityTab("audit");
-        break;
-      case "activity:bindings":
-        setRoute("activity");
-        setActivityTab("bindings");
-        break;
-      case "settings":
-        setRoute("settings");
-        break;
-    }
-    window.location.hash = toHash(target);
-  }, []);
+  const navigateTarget = React.useCallback(
+    (target: NavTarget) => {
+      if (target === activeNavRef.current) return;
+      const nextRoute: RouteId = target.startsWith("runtime:")
+        ? "runtime"
+        : target.startsWith("activity:")
+          ? "activity"
+          : (target as RouteId);
+      const routeChanged = nextRoute !== routeRef.current;
+      activeNavRef.current = target;
+      routeRef.current = nextRoute;
 
-  const handleRuntimeTabChange = React.useCallback((next: RuntimeTab) => {
-    setRuntimeTab(next);
-    window.location.hash = next === "plugins" ? "#/runtime/plugins" : "#/runtime/drivers";
-  }, []);
+      runPageTransition(
+        () => {
+          switch (target) {
+            case "overview":
+              setRoute("overview");
+              break;
+            case "rules":
+              setRoute("rules");
+              break;
+            case "runtime:drivers":
+              setRoute("runtime");
+              setRuntimeTab("drivers");
+              break;
+            case "runtime:plugins":
+              setRoute("runtime");
+              setRuntimeTab("plugins");
+              break;
+            case "activity:logs":
+              setRoute("activity");
+              setActivityTab("logs");
+              break;
+            case "activity:audit":
+              setRoute("activity");
+              setActivityTab("audit");
+              break;
+            case "activity:bindings":
+              setRoute("activity");
+              setActivityTab("bindings");
+              break;
+            case "settings":
+              setRoute("settings");
+              break;
+          }
+        },
+        { routeChanged },
+      );
+      window.location.hash = toHash(target);
+    },
+    [runPageTransition],
+  );
 
-  const handleActivityTabChange = React.useCallback((next: ActivityTab) => {
-    setActivityTab(next);
-    window.location.hash = `#/activity/${next}`;
-  }, []);
+  const handleRuntimeTabChange = React.useCallback(
+    (next: RuntimeTab) => {
+      const target: NavTarget = next === "plugins" ? "runtime:plugins" : "runtime:drivers";
+      if (target === activeNavRef.current) return;
+      activeNavRef.current = target;
+      runPageTransition(() => setRuntimeTab(next), { routeChanged: false });
+      window.location.hash = next === "plugins" ? "#/runtime/plugins" : "#/runtime/drivers";
+    },
+    [runPageTransition],
+  );
+
+  const handleActivityTabChange = React.useCallback(
+    (next: ActivityTab) => {
+      const target: NavTarget =
+        next === "audit"
+          ? "activity:audit"
+          : next === "bindings"
+            ? "activity:bindings"
+            : "activity:logs";
+      if (target === activeNavRef.current) return;
+      activeNavRef.current = target;
+      runPageTransition(() => setActivityTab(next), { routeChanged: false });
+      window.location.hash = `#/activity/${next}`;
+    },
+    [runPageTransition],
+  );
 
   const clearRuleTriggers = React.useCallback(() => {
     setFocusRuleId("");
@@ -168,8 +262,6 @@ function ConsoleApp() {
     navigateTarget("rules");
   }, [navigateTarget]);
 
-  const activeNav = getActiveNav(route, runtimeTab, activityTab);
-
   return (
     <TooltipProvider>
       {authState === "checking" ? (
@@ -186,6 +278,8 @@ function ConsoleApp() {
             onNavigateTarget={navigateTarget}
             onOpenCommand={() => setCommandOpen(true)}
             onOpenSimulator={openSimulator}
+            pageRef={pageContainerRef}
+            pageTransitionKey={!hasVT ? activeNav : undefined}
           >
             {route === "overview" && (
               <OverviewView
@@ -193,6 +287,11 @@ function ConsoleApp() {
                   setFocusRuleId(ruleId);
                   navigateTarget("rules");
                 }}
+                onOpenDriver={(instId) => {
+                  setFocusDriverId(instId);
+                  navigateTarget("runtime:drivers");
+                }}
+                onNavigateTarget={navigateTarget}
               />
             )}
             {route === "rules" && (

@@ -49,6 +49,11 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { api } from "@/lib/api";
@@ -158,9 +163,10 @@ export function RulesView({
         .map(([k, v]) => `${k}=${String(v)}`)
         .join(", ");
       return (
-        <div
+        <Badge
           key={instId}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1 text-xs"
+          variant="outline"
+          className="h-auto max-w-full gap-1.5 rounded-md bg-muted/40 px-2 py-1 font-normal"
           title={addr}
         >
           <PlatformTag platform={plat} className="px-1 py-0 text-[10px]" />
@@ -168,7 +174,7 @@ export function RulesView({
           {addr && (
             <span className="truncate font-mono text-muted-foreground">{addr}</span>
           )}
-        </div>
+        </Badge>
       );
     });
   }
@@ -303,31 +309,43 @@ export function RulesView({
                       <PencilIcon data-icon="inline-start" />
                       {t("edit")}
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title={t("duplicate")}
-                      aria-label={t("duplicate")}
-                      onClick={() => {
-                        const copy = JSON.parse(JSON.stringify(rule)) as RuleObject;
-                        copy.id = id ? `${id}_copy` : "";
-                        setEditingRule(copy);
-                        setEditorIsNew(true);
-                        setEditorOpen(true);
-                      }}
-                    >
-                      <CopyIcon />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title={t("delete")}
-                      aria-label={t("delete")}
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleteTarget(rule)}
-                    >
-                      <Trash2Icon />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("duplicate")}
+                            onClick={() => {
+                              const copy = JSON.parse(JSON.stringify(rule)) as RuleObject;
+                              copy.id = id ? `${id}_copy` : "";
+                              setEditingRule(copy);
+                              setEditorIsNew(true);
+                              setEditorOpen(true);
+                            }}
+                          />
+                        }
+                      >
+                        <CopyIcon />
+                      </TooltipTrigger>
+                      <TooltipContent>{t("duplicate")}</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("delete")}
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => setDeleteTarget(rule)}
+                          />
+                        }
+                      >
+                        <Trash2Icon />
+                      </TooltipTrigger>
+                      <TooltipContent>{t("delete")}</TooltipContent>
+                    </Tooltip>
                   </CardAction>
                 </CardHeader>
 
@@ -346,7 +364,7 @@ export function RulesView({
                 </CardContent>
 
                 {(kw.length > 0 || inc.length > 0 || exc.length > 0) && (
-                  <CardFooter className="flex flex-wrap gap-1.5 border-t pt-3">
+                  <CardFooter className="flex flex-wrap gap-1.5">
                     {kw.length > 0 && (
                       <Badge variant="outline" className="text-xs">
                         {t("keywordsLabel")}: {kw.join(", ")}

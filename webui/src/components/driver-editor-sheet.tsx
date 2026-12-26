@@ -526,7 +526,7 @@ export function DriverEditorSheet({
               <SheetDescription>{t("driverEditorDesc")}</SheetDescription>
             </div>
             {platformDoc && (
-              <DocsLinkButton slug={platformDoc.docSlug} variant="outline" size="xs" />
+              <DocsLinkButton slug={platformDoc.docSlug} variant="outline" size="sm" />
             )}
           </div>
         </SheetHeader>
@@ -539,7 +539,7 @@ export function DriverEditorSheet({
             </Alert>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel>{t("platformLabel")}</FieldLabel>
               <SmartCombobox
@@ -570,7 +570,7 @@ export function DriverEditorSheet({
               />
               <FieldDescription>{t("instanceIdHint")}</FieldDescription>
             </Field>
-          </div>
+          </FieldGroup>
 
           {platformDoc && (
             <Alert>
@@ -663,7 +663,6 @@ export function DriverEditorSheet({
                           <Button
                             type="button"
                             variant="outline"
-                            size="sm"
                             className="w-full justify-between"
                           />
                         }
@@ -672,6 +671,7 @@ export function DriverEditorSheet({
                           {t("advancedOptions")} ({advancedFields.length})
                         </span>
                         <ChevronDownIcon
+                          data-icon="inline-end"
                           className={cn(
                             "transition-transform",
                             advancedOpen && "rotate-180",

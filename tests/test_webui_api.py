@@ -137,6 +137,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     bridge._senders["tg_main"] = ("telegram", _noop_send)
 
     dm: Any = FakeDriverManager()
+    pm: Any = FakePluginManager()
     dm.drivers["qq_main"] = FakeDriver()
     engine = ReloadEngine(bridge, config_path=config_path, driver_manager=dm)
     engine.seed()
@@ -162,7 +163,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             version="0.4.0",
             bridge=bridge,
             driver_manager=dm,
-            plugin_manager=FakePluginManager(),  # type: ignore[arg-type]
+            plugin_manager=pm,
             reload_engine=engine,
             metrics=metrics,
             event_bus=event_bus,
@@ -568,6 +569,7 @@ async def test_multiformat_config_and_rules_roundtrip(
     bridge = Bridge()
     bridge.apply_rules(config_io.load_config(rules_path)["rules"])
     dm: Any = FakeDriverManager()
+    pm: Any = FakePluginManager()
     engine = ReloadEngine(bridge, config_path=config_path, driver_manager=dm)
     engine.seed()
 
@@ -582,7 +584,7 @@ async def test_multiformat_config_and_rules_roundtrip(
             version="0.4.0",
             bridge=bridge,
             driver_manager=dm,
-            plugin_manager=FakePluginManager(),  # type: ignore[arg-type]
+            plugin_manager=pm,
             reload_engine=engine,
             metrics=MetricsCollector(),
             event_bus=EventBus(),

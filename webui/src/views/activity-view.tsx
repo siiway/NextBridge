@@ -51,6 +51,14 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import {
+  Item,
+  ItemContent,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
   Table,
   TableBody,
   TableCell,
@@ -60,6 +68,11 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { api } from "@/lib/api";
@@ -269,7 +282,6 @@ export function ActivityView({
               </InputGroup>
               <Button
                 variant="outline"
-                size="sm"
                 onClick={() => setPaused((v) => !v)}
               >
                 {paused ? (
@@ -279,74 +291,101 @@ export function ActivityView({
                 )}
                 {paused ? t("resumeScroll") : t("pauseScroll")}
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title={t("copyLogs")}
-                aria-label={t("copyLogs")}
-                onClick={() => void copyLogs()}
-              >
-                <CopyIcon />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title={t("clearView")}
-                aria-label={t("clearView")}
-                onClick={() =>
-                  setClearedSeq(liveLogs.reduce((m, l) => Math.max(m, l.seq), 0))
-                }
-              >
-                <Trash2Icon />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("copyLogs")}
+                      onClick={() => void copyLogs()}
+                    />
+                  }
+                >
+                  <CopyIcon />
+                </TooltipTrigger>
+                <TooltipContent>{t("copyLogs")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("clearView")}
+                      onClick={() =>
+                        setClearedSeq(liveLogs.reduce((m, l) => Math.max(m, l.seq), 0))
+                      }
+                    />
+                  }
+                >
+                  <Trash2Icon />
+                </TooltipTrigger>
+                <TooltipContent>{t("clearView")}</TooltipContent>
+              </Tooltip>
             </div>
           </div>
 
-          <Card className="overflow-hidden py-0">
-            <div
-              ref={logContainerRef}
-              role="log"
-              aria-live="off"
-              className="nb-scroll-stable h-[520px] overflow-y-auto bg-muted/20 p-3 font-mono text-xs leading-relaxed"
-            >
-              {filteredLogs.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-muted-foreground">
-                  {t("noLogs")}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-0.5">
-                  {filteredLogs.map((entry) => {
-                    const shortLvl =
-                      entry.level === "WARNING"
-                        ? "WARN"
-                        : entry.level === "CRITICAL"
-                          ? "CRIT"
-                          : entry.level.slice(0, 5);
-                    return (
-                      <div
-                        key={entry.seq}
-                        className="grid grid-cols-[64px_48px_minmax(70px,130px)_1fr] items-baseline gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60"
-                      >
-                        <span className="text-muted-foreground tabular-nums">
-                          {(entry.ts || "").slice(11, 19)}
-                        </span>
-                        <span
-                          className={cn("font-semibold", levelBadgeClass(entry.level))}
+          <Card className="overflow-hidden pb-0">
+            <CardHeader className="border-b">
+              <div className="flex items-center gap-2">
+                <CardTitle>{t("tabLogs")}</CardTitle>
+                <Badge variant="secondary" className="font-mono text-xs tabular-nums">
+                  {filteredLogs.length}
+                </Badge>
+              </div>
+              <CardAction>
+                <Badge variant={paused ? "outline" : "secondary"}>
+                  {paused ? t("resumeScroll") : t("liveConnected")}
+                </Badge>
+              </CardAction>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div
+                ref={logContainerRef}
+                role="log"
+                aria-live="off"
+                className="nb-scroll-stable h-[520px] overflow-y-auto bg-muted/20 p-3 font-mono text-xs leading-relaxed"
+              >
+                {filteredLogs.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-muted-foreground">
+                    {t("noLogs")}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-0.5">
+                    {filteredLogs.map((entry) => {
+                      const shortLvl =
+                        entry.level === "WARNING"
+                          ? "WARN"
+                          : entry.level === "CRITICAL"
+                            ? "CRIT"
+                            : entry.level.slice(0, 5);
+                      return (
+                        <div
+                          key={entry.seq}
+                          className="grid grid-cols-[64px_48px_minmax(70px,130px)_1fr] items-baseline gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60"
                         >
-                          {shortLvl}
-                        </span>
-                        <span className="truncate text-muted-foreground">
-                          {entry.name || entry.source}
-                        </span>
-                        <span className="break-words whitespace-pre-wrap text-foreground">
-                          {entry.message}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                          <span className="text-muted-foreground tabular-nums">
+                            {(entry.ts || "").slice(11, 19)}
+                          </span>
+                          <span
+                            className={cn("font-semibold", levelBadgeClass(entry.level))}
+                          >
+                            {shortLvl}
+                          </span>
+                          <span className="truncate text-muted-foreground">
+                            {entry.name || entry.source}
+                          </span>
+                          <span className="break-words whitespace-pre-wrap text-foreground">
+                            {entry.message}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </CardContent>
           </Card>
         </TabsContent>
 
@@ -356,77 +395,79 @@ export function ActivityView({
               <CardTitle>{t("tabAudit")}</CardTitle>
               <CardDescription>{t("auditNote")}</CardDescription>
               <CardAction>
-                <Button variant="outline" size="sm" onClick={() => void loadAudit()}>
+                <Button variant="outline" onClick={() => void loadAudit()}>
                   <RefreshCwIcon data-icon="inline-start" />
                   {t("refresh")}
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent>
-              {auditEntries.length === 0 ? (
+              {loadingTab && auditEntries.length === 0 ? (
+                <div className="flex flex-col gap-3">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <Skeleton key={idx} className="h-10 w-full" />
+                  ))}
+                </div>
+              ) : auditEntries.length === 0 ? (
                 <Empty className="border">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <HistoryIcon />
                     </EmptyMedia>
-                    <EmptyTitle>
-                      {loadingTab ? t("loading") : t("noAudit")}
-                    </EmptyTitle>
+                    <EmptyTitle>{t("noAudit")}</EmptyTitle>
                   </EmptyHeader>
                 </Empty>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("colTime")}</TableHead>
-                        <TableHead>{t("colResult")}</TableHead>
-                        <TableHead>{t("colEvent")}</TableHead>
-                        <TableHead>{t("colTarget")}</TableHead>
-                        <TableHead>{t("colActor")}</TableHead>
-                        <TableHead>{t("colDetail")}</TableHead>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("colTime")}</TableHead>
+                      <TableHead>{t("colResult")}</TableHead>
+                      <TableHead>{t("colEvent")}</TableHead>
+                      <TableHead>{t("colTarget")}</TableHead>
+                      <TableHead>{t("colActor")}</TableHead>
+                      <TableHead>{t("colDetail")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {auditEntries.map((ev, idx) => (
+                      <TableRow key={idx}>
+                        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
+                          {(ev.ts || "").replace("T", " ").slice(0, 19)}
+                        </TableCell>
+                        <TableCell>
+                          {ev.result === "ok" ? (
+                            <Badge variant="secondary" className="gap-1">
+                              <CheckCircle2Icon
+                                data-icon="inline-start"
+                                className="text-status-healthy"
+                              />
+                              {t("auditResultOk")}
+                            </Badge>
+                          ) : (
+                            <Badge variant="destructive" className="gap-1">
+                              <XCircleIcon data-icon="inline-start" />
+                              {t("auditResultFail")}
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs font-medium">
+                          {ev.event}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {ev.target || "-"}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {ev.actor || "-"}
+                          {ev.source_ip ? ` · ${ev.source_ip}` : ""}
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate font-mono text-xs text-destructive">
+                          {ev.error || "-"}
+                        </TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {auditEntries.map((ev, idx) => (
-                        <TableRow key={idx}>
-                          <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
-                            {(ev.ts || "").replace("T", " ").slice(0, 19)}
-                          </TableCell>
-                          <TableCell>
-                            {ev.result === "ok" ? (
-                              <Badge variant="secondary" className="gap-1">
-                                <CheckCircle2Icon
-                                  data-icon="inline-start"
-                                  className="text-status-healthy"
-                                />
-                                {t("auditResultOk")}
-                              </Badge>
-                            ) : (
-                              <Badge variant="destructive" className="gap-1">
-                                <XCircleIcon data-icon="inline-start" />
-                                {t("auditResultFail")}
-                              </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs font-medium">
-                            {ev.event}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {ev.target || "-"}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {ev.actor || "-"}
-                            {ev.source_ip ? ` · ${ev.source_ip}` : ""}
-                          </TableCell>
-                          <TableCell className="max-w-xs truncate font-mono text-xs text-destructive">
-                            {ev.error || "-"}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>
@@ -437,7 +478,7 @@ export function ActivityView({
             <InfoIcon />
             <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
               <span>{t("bindingsInfoTitle")}</span>
-              <DocsLinkButton slug="user-commands" variant="link" size="xs" />
+              <DocsLinkButton slug="user-commands" variant="link" size="sm" />
             </AlertTitle>
             <AlertDescription>
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
@@ -462,7 +503,6 @@ export function ActivityView({
                 </InputGroup>
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => void loadBindings(bindingQuery)}
                 >
                   <RefreshCwIcon data-icon="inline-start" />
@@ -472,61 +512,77 @@ export function ActivityView({
             </CardHeader>
 
             <CardContent>
-              {bindings.length === 0 ? (
+              {loadingTab && bindings.length === 0 ? (
+                <div className="flex flex-col gap-3">
+                  {[0, 1, 2].map((idx) => (
+                    <Skeleton key={idx} className="h-16 w-full" />
+                  ))}
+                </div>
+              ) : bindings.length === 0 ? (
                 <Empty className="border">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <Link2Icon />
                     </EmptyMedia>
-                    <EmptyTitle>
-                      {loadingTab ? t("loading") : t("noBindings")}
-                    </EmptyTitle>
+                    <EmptyTitle>{t("noBindings")}</EmptyTitle>
                   </EmptyHeader>
                 </Empty>
               ) : (
-                <div className="flex flex-col gap-3">
+                <ItemGroup className="gap-3">
                   {bindings.map((group) => (
-                    <div
+                    <Item
                       key={group.global_user_id}
-                      className="flex flex-col gap-2.5 rounded-lg border p-3"
+                      variant="outline"
+                      className="flex-col items-stretch gap-3"
                     >
-                      <div className="flex items-center gap-2 text-xs font-medium">
-                        <ShieldIcon className="size-3.5 text-muted-foreground" />
-                        <span className="font-mono">{group.global_user_id}</span>
+                      <div className="flex items-center gap-2">
+                        <ItemMedia variant="icon">
+                          <ShieldIcon className="text-muted-foreground" />
+                        </ItemMedia>
+                        <ItemContent>
+                          <ItemTitle className="font-mono text-xs">
+                            {group.global_user_id}
+                          </ItemTitle>
+                        </ItemContent>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {group.members.map((m) => (
-                          <Badge
+                          <div
                             key={`${m.instance_id}:${m.platform_user_id}`}
-                            variant="secondary"
-                            className="gap-1.5 py-1 pr-1 font-normal"
+                            className="inline-flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-1 pl-2"
                           >
-                            <span className="font-mono font-medium">
+                            <Badge variant="secondary" className="font-mono text-xs">
                               {m.instance_id}
-                            </span>
-                            <span className="font-mono text-muted-foreground">
+                            </Badge>
+                            <span className="font-mono text-xs text-muted-foreground">
                               {m.display_name || m.platform_user_id}
                             </span>
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              title={t("unbind")}
-                              aria-label={`${t("unbind")} ${m.instance_id} ${m.platform_user_id}`}
-                              onClick={() =>
-                                setUnbindTarget({
-                                  instanceId: m.instance_id,
-                                  userId: m.platform_user_id,
-                                })
-                              }
-                            >
-                              <UnlinkIcon />
-                            </Button>
-                          </Badge>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label={`${t("unbind")} ${m.instance_id} ${m.platform_user_id}`}
+                                    onClick={() =>
+                                      setUnbindTarget({
+                                        instanceId: m.instance_id,
+                                        userId: m.platform_user_id,
+                                      })
+                                    }
+                                  />
+                                }
+                              >
+                                <UnlinkIcon />
+                              </TooltipTrigger>
+                              <TooltipContent>{t("unbind")}</TooltipContent>
+                            </Tooltip>
+                          </div>
                         ))}
                       </div>
-                    </div>
+                    </Item>
                   ))}
-                </div>
+                </ItemGroup>
               )}
             </CardContent>
           </Card>
