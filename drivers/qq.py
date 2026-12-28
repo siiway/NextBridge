@@ -36,10 +36,10 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import HTMLResponse, Response
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 import services.logger as log
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import cqface, media
 from services.config import UNSET, get_proxy
@@ -228,7 +228,19 @@ def _load_face_gif(face_id_raw) -> bytes | None:
     return None
 
 
+class QqChannel(BaseModel):
+    group_id: str | None = channel_field("群号", "Group ID", "123456789", default=None)
+    user_id: str | None = channel_field(
+        "私聊 QQ 号", "User ID (DM)", "987654321", default=None
+    )
+
+
 class QqDriver(BaseDriver[QqConfig]):
+    meta = DriverMeta(
+        platform="qq",
+        display_name="QQ (OneBot / NapCat)",
+        channel_model=QqChannel,
+    )
     platform_name = "qq"
 
     def __init__(self, instance_id: str, config: QqConfig, bridge):

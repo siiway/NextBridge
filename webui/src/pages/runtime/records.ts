@@ -57,7 +57,7 @@ export function matches(row: RuntimeRecord, query: string, t: TranslateFn) {
     statusLabel(statusOf(row), t),
     ...(row.kind === "plugins"
       ? [`v${row.status.version}`]
-      : [row.platform?.name_en, row.platform?.name_zh, ...(row.platform?.capabilities ?? [])]),
+      : [...Object.values(row.platform?.name ?? {}), ...(row.platform?.capabilities ?? [])]),
   ]
     .join(" ")
     .toLowerCase();

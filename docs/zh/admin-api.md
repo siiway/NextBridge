@@ -45,7 +45,7 @@ global:
 }
 ```
 
-常见状态码：`400` 校验错误、`401` 鉴权失败、`404` 目标不存在、`409` 乐观锁冲突、`503` 重载引擎不可用。
+常见状态码：`400` 校验错误、`401` 鉴权失败、`403` 配置文件访问权限不足、`404` 目标不存在、`409` 乐观锁冲突、`503` 重载引擎不可用。
 
 ## 读端点
 
@@ -65,6 +65,10 @@ global:
 | `GET` | `/_nextbridge/stream` | SSE 实时事件流（推送 `log`、`bridge.message`、`driver.*`、`plugin.*`） |
 | `GET` | `/_nextbridge/ui/` | 内置 shadcn/ui WebUI 控制台（当 `plugins.admin.webui` 为 `true` 时挂载）；登录页无需认证，未构建时返回 `503` |
 
+`/platforms` 的 `name` 和 `channel_fields[].label` 按 `zh`、`en` 返回本地化文本，同时保留原来的扁平字段。驱动配置写入和删除均使用注册表检查平台：平台非法或未知返回 `400`，已知平台下的实例不存在返回 `404`。校验新声明但尚未加载的外部驱动时只检查配置结构，不执行草稿中的模块。
+
+`/logs` 默认返回最近 200 条，最多为 `/summary` 的 `log_memory_limit` 条；`/stream` 使用 FastAPI 原生 SSE 推送并自动保活。`/admin/config/raw` 返回的哈希对应本次读取的原始字节；无文件、权限不足或非 UTF-8 编码时分别返回 `404`、`403`、`400`。标准后缀决定解析格式；自定义路径后缀未知时依次检测 JSON、TOML 和 YAML 对象。
+
 ## 规则
 
 规则存储在规则文件（`rules.yaml` / `rules.json` / `rules.toml`）中，文件始终是真源。每次写入都会经过校验、备份（`.bak`）、原子写入，然后热重载。
@@ -76,7 +80,7 @@ global:
 | `PUT` | `/_nextbridge/admin/rules/{id}` | 完整替换指定 id 的规则（移除未包含的旧可选字段，保留 YAML 规则注释） |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | 将请求体合并进指定 id 的规则 |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | 删除指定 id 的规则 |
-| `POST` | `/_nextbridge/admin/rules/test` | 路由试跑器（Dry-Run）：不真发消息，返回命中规则与渲染预览 |
+| `POST` | `/_nextbridge/admin/rules/test` | 路由试跑器（Dry-Run）：不真发消息，返回命中规则与渲染预览。与真实转发共用匹配、目标选择、回声过滤和格式化逻辑，不执行命令、发送中间件或实际投递。 |
 
 ### 乐观并发
 
@@ -137,6 +141,6 @@ global:
 
 每次写操作与鉴权失败都会以每行一个 JSON 对象的形式追加到 `logs/audit.log`（按 `global.log.*` 的轮换设置轮换），并作为 `audit.<event>` 事件发布到事件总线。字段：
 
-`ts`、`event`、`actor`、`source_ip`、`target`、`before`、`after`、`result`、`error`。
+`ts`、`event`、`actor`、`source_ip`、`user_agent`、`target`、`before`、`after`、`result`、`error`。
 
-`before` / `after` 仅保留最后 500 个字符。
+`source_ip` 取自 ASGI 客户端地址。`user_agent` 清理控制字符后最多保留 256 个字符，不记录完整请求头。`config.raw_update` 与 `driver.config_update` 的 `before` / `after` 是包含 `changes` 与 `truncated` 的 JSON 字符串，每侧最多 500 字符。只展示变更字段，敏感值和第三方字段按需隐藏；`[missing]` 表示不存在，`[redacted]` 表示已脱敏。

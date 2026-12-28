@@ -28,13 +28,13 @@ from __future__ import annotations
 from drivers.registry import register
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from services.message import Attachment
 from services.config_schema import _DriverConfig
 from services.config import get_proxy, UNSET
 from services.message_format import apply_rich_header
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 
 # Third-party libraries are imported inside WebhookDriver.__init__ so this
@@ -50,7 +50,19 @@ class WebhookConfig(_DriverConfig):
     proxy: str | None = UNSET
 
 
+class WebhookChannel(BaseModel):
+    target: str | None = channel_field(
+        "目标标识", "Target Key", "default", default=None
+    )
+
+
 class WebhookDriver(BaseDriver[WebhookConfig]):
+    meta = DriverMeta(
+        platform="webhook",
+        display_name="Webhook",
+        channel_model=WebhookChannel,
+    )
+
     def __init__(self, instance_id: str, config: WebhookConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

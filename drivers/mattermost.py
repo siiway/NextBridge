@@ -25,13 +25,15 @@ from drivers.registry import register
 import asyncio
 import json
 
+from pydantic import BaseModel
+
 import services.media as media
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
 from services.message_format import apply_rich_header
 from services.config import get_proxy, UNSET
 from services.util import LRUDict
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 
 # Third-party libraries are imported inside MattermostDriver.__init__ so this module can be
@@ -47,7 +49,17 @@ class MattermostConfig(_DriverConfig):
     proxy: str | None = UNSET
 
 
+class MattermostChannel(BaseModel):
+    channel_id: str = channel_field("频道 ID", "Channel ID", "channel_id")
+
+
 class MattermostDriver(BaseDriver[MattermostConfig]):
+    meta = DriverMeta(
+        platform="mattermost",
+        display_name="Mattermost",
+        channel_model=MattermostChannel,
+    )
+
     def __init__(self, instance_id: str, config: MattermostConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

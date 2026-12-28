@@ -12,6 +12,7 @@ from services import config, cqface
 from services.db import msg_db
 from services.message import NormalizedMessage
 from services.message_format import parse_richheader_tag
+from services.routing import condition_failure, evaluate_rule, iter_deliveries
 from services.util import strip_invisible_chars
 
 CommandHandler = Callable[..., Awaitable[None]]
@@ -838,34 +839,24 @@ class Bridge:
                 )
 
         for rule in self._rules:
-            if not self._matches_conditions(msg, rule.get("match")):
+            match = evaluate_rule(self, msg, rule, self._lookup_global_id)
+            if not match.matched:
                 continue
 
-            rule_id = str(rule.get("id", ""))
-            if not rule_id:
-                rule_id = config.stable_rule_hash(rule)
-
+            rule_id = str(rule.get("id", "")) or config.stable_rule_hash(rule)
             bridge_id = self._build_bridge_id(rule_id, msg)
-            if rule.get("type") == "connect":
-                matched = self._matches_channel(msg, rule.get("channels", {}))
-                # logger.debug(f"Rule connect match for {msg.instance_id}: {matched}")
-                if matched:
-                    if self._metrics:
-                        self._metrics.inc_rule_match(rule_id)
-                    if msg.message_id:
-                        msg_db().save_mapping(
-                            bridge_id, msg.instance_id, msg.channel, msg.message_id
-                        )
-                    await self._dispatch_connect(msg, rule, bridge_id, reply_bridge_id)
-            else:
-                if self._matches_from(msg, rule.get("from", {})):
-                    if self._metrics:
-                        self._metrics.inc_rule_match(rule_id)
-                    if msg.message_id:
-                        msg_db().save_mapping(
-                            bridge_id, msg.instance_id, msg.channel, msg.message_id
-                        )
-                    await self._dispatch(msg, rule, bridge_id, reply_bridge_id)
+            if self._metrics:
+                self._metrics.inc_rule_match(rule_id)
+            if msg.message_id:
+                msg_db().save_mapping(
+                    bridge_id, msg.instance_id, msg.channel, msg.message_id
+                )
+            dispatch = self._dispatch_connect if match.connect else self._dispatch
+            await dispatch(msg, rule, bridge_id, reply_bridge_id)
+
+    @staticmethod
+    def _lookup_global_id(instance_id: str, user_id: str) -> str | None:
+        return msg_db().get_global_user_id(instance_id, user_id)
 
     def _matches_channel(self, msg: NormalizedMessage, channels: dict) -> bool:
         """Return True if *msg* originates from one of the channels in a connect rule.
@@ -909,40 +900,7 @@ class Bridge:
     def _matches_conditions(
         self, msg: NormalizedMessage, match_cfg: dict | None
     ) -> bool:
-        """Return True if *msg* satisfies a rule's optional ``match`` block.
-
-        Missing/empty blocks impose no constraint. ``keywords`` match any
-        (case-insensitive) substring of the message text. ``users.include``
-        and ``users.exclude`` compare against the platform user id and the
-        bound global user id; exclude always wins.
-        """
-        if not match_cfg:
-            return True
-
-        keywords = match_cfg.get("keywords") or []
-        if keywords:
-            text = (msg.text or "").lower()
-            if not any(str(k).lower() in text for k in keywords):
-                return False
-
-        users = match_cfg.get("users") or {}
-        include = {str(x) for x in (users.get("include") or [])}
-        exclude = {str(x) for x in (users.get("exclude") or [])}
-        if not include and not exclude:
-            return True
-
-        identity: set[str] = set()
-        if msg.user_id:
-            identity.add(str(msg.user_id))
-            global_id = msg_db().get_global_user_id(msg.instance_id, msg.user_id)
-            if global_id:
-                identity.add(str(global_id))
-
-        if exclude and identity & exclude:
-            return False
-        if include and not (identity & include):
-            return False
-        return True
+        return condition_failure(msg, match_cfg, self._lookup_global_id) is None
 
     def _build_formatted(
         self, msg: NormalizedMessage, msg_cfg: dict, is_webhook: bool = False
@@ -1216,35 +1174,25 @@ class Bridge:
         rule: dict,
         bridge_id: str,
         reply_bridge_id: str | None = None,
+        *,
+        connect: bool = False,
     ):
-        # Check if any target uses webhook
-        is_webhook = any("webhook_url" in ch for ch in rule.get("to", {}).values())
-        formatted, extra = self._build_formatted(
-            msg, rule.get("msg", {}), is_webhook=is_webhook
-        )
-
         send_tasks = []
-        for target_id, target_channel in rule.get("to", {}).items():
-            # Skip echo based on strict_echo_match configuration
-            if self._should_skip_echo(target_id, target_channel, msg):
-                continue
-
-            if self._is_sensitive(formatted):
+        for delivery in iter_deliveries(self, msg, rule, connect=connect):
+            target_id = delivery.instance_id
+            if delivery.blocked_sensitive:
                 logger.warning(
                     f"Message to '{target_id}' blocked: text contains a sensitive "
                     f"value from config (token/secret/webhook). Possible credential leak."
                 )
                 continue
 
-            sender_info = self._senders.get(target_id)
-            if sender_info is None:
+            if target_id not in self._senders:
                 logger.warning(f"No sender registered for instance '{target_id}'")
                 continue
-            target_platform, _ = sender_info
 
-            formatted_out, extra_out = self._normalize_target_cqface(
-                target_platform, formatted, extra
-            )
+            target_channel = delivery.channel
+            formatted_out, extra_out = delivery.text, delivery.extra
 
             # Resolve target reply ID
             target_reply_id = None
@@ -1317,113 +1265,7 @@ class Bridge:
         bridge_id: str,
         reply_bridge_id: str | None = None,
     ):
-        """Fan-out to every channel in the connect rule except the source."""
-        global_msg_cfg = rule.get("msg", {})
-        send_tasks = []
-
-        for target_id, target_cfg in rule.get("channels", {}).items():
-            # Strip the reserved "msg" key to get the bare channel address dict
-            target_channel = {k: v for k, v in target_cfg.items() if k != "msg"}
-
-            # Skip echo based on strict_echo_match configuration
-            if self._should_skip_echo(target_id, target_channel, msg):
-                # logger.debug(f"Skipping echo to {target_id}")
-                continue
-
-            logger.debug(f"Dispatching to {target_id} channel={target_channel}")
-
-            # Per-target msg overrides the global msg (target wins on conflict)
-            merged_msg_cfg = {**global_msg_cfg, **target_cfg.get("msg", {})}
-
-            # Ensure webhook_url is passed to extra if present in target_cfg
-            is_webhook = "webhook_url" in target_cfg
-            if is_webhook:
-                merged_msg_cfg["webhook_url"] = target_cfg["webhook_url"]
-
-            formatted, extra = self._build_formatted(
-                msg, merged_msg_cfg, is_webhook=is_webhook
-            )
-
-            if self._is_sensitive(formatted):
-                logger.warning(
-                    f"Message to '{target_id}' blocked: text contains a sensitive "
-                    f"value from config (token/secret/webhook). Possible credential leak."
-                )
-                continue
-
-            sender_info = self._senders.get(target_id)
-            if sender_info is None:
-                logger.warning(f"No sender registered for instance '{target_id}'")
-                continue
-            target_platform, _ = sender_info
-
-            formatted_out, extra_out = self._normalize_target_cqface(
-                target_platform, formatted, extra
-            )
-
-            # Resolve target reply ID
-            target_reply_id = None
-            if reply_bridge_id:
-                target_reply_id = msg_db().get_platform_msg_id(
-                    reply_bridge_id, target_id, target_channel
-                )
-                if target_reply_id:
-                    extra_out["reply_to_id"] = target_reply_id
-                    logger.debug(
-                        f"Reply mapping resolved for {target_id}: "
-                        f"bridge_id={reply_bridge_id} -> {target_reply_id}"
-                    )
-                else:
-                    logger.debug(
-                        f"Reply mapping missing for {target_id}: "
-                        f"bridge_id={reply_bridge_id}, channel={target_channel}"
-                    )
-
-            # Resolve target mentions
-            target_mentions = []
-            source_self_mention_names: list[str] = []
-            source_self_id = str(getattr(msg, "source_self_id", "") or "")
-            for m in msg.mentions:
-                target_uid = self._resolve_target_mention_user_id(msg, m, target_id)
-                if target_uid:
-                    target_mentions.append({"id": target_uid, "name": m["name"]})
-                    continue
-
-                # Fallback: source @self_id (bot) mention can be converted by
-                # target drivers that know their own bot account id.
-                m_id = str(m.get("id", "") or "")
-                m_name = str(m.get("name", "") or "").strip()
-                if source_self_id and m_id == source_self_id and m_name:
-                    source_self_mention_names.append(m_name)
-            if target_mentions:
-                extra_out["mentions"] = target_mentions
-            if source_self_mention_names:
-                extra_out["source_self_mention_names"] = list(
-                    dict.fromkeys(source_self_mention_names)
-                )
-
-            # Run send middleware
-            if self._middleware and self._middleware.has_send:
-                mw_result = await self._middleware.run_send(
-                    target_id, target_channel, formatted_out, extra_out
-                )
-                if mw_result is None:
-                    continue
-                formatted_out, extra_out = mw_result
-
-            send_tasks.append(
-                self._dispatch_guarded(
-                    target_id,
-                    target_channel,
-                    formatted_out,
-                    extra_out,
-                    msg,
-                    bridge_id,
-                )
-            )
-
-        if send_tasks:
-            await asyncio.gather(*send_tasks)
+        await self._dispatch(msg, rule, bridge_id, reply_bridge_id, connect=True)
 
     async def on_edit_message(self, msg: NormalizedMessage):
         """Called by drivers when a message is edited on their platform."""

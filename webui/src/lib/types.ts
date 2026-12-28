@@ -27,6 +27,7 @@ export interface SummaryData {
   commit_hash: string | null;
   is_dev: boolean;
   uptime_seconds: number;
+  log_memory_limit: number;
   metrics: {
     totals: {
       recv: number;
@@ -80,16 +81,14 @@ export interface PluginStatus {
 
 export interface ChannelFieldHint {
   key: string;
-  label_zh: string;
-  label_en: string;
+  label: Record<Lang, string>;
   placeholder: string;
   required: boolean;
 }
 
 export interface PlatformInfo {
   platform: string;
-  name_zh: string;
-  name_en: string;
+  name: Record<Lang, string>;
   channel_fields: ChannelFieldHint[];
   loaded: boolean;
   capabilities: string[];
@@ -136,6 +135,7 @@ export interface AuditEntry {
   event: string;
   actor: string;
   source_ip: string;
+  user_agent?: string;
   target: string;
   before: string | null;
   after: string | null;

@@ -110,6 +110,7 @@ NextBridge 使用 loguru 进行日志记录，支持灵活的日志输出和轮�
 | `log.file_level` | 否 | `DEBUG` | 文件日志级别。默认为 DEBUG 以在故障排除时获取详细输出。 |
 | `log.dir` | 否 | `null` | 日志文件目录路径。如果为 `null` 或未指定，则禁用文件日志。日志文件将自动以时间戳命名创建在指定目录中。 |
 | `log.rotation_size` | 否 | `100 MB` | 单个日志文件的最大大小，超过此大小将自动轮换（例如：`"100 MB"`、`"500 MB"`）。 |
+| `log.memory_limit` | 否 | `300` | WebUI 和管理 API 共用的脱敏日志缓冲条数，整数 `1`–`10000`。重启后生效，不读取磁盘日志。 |
 | `log.retention_days` | 否 | `7` | 保留日志文件的天数。超过此天数的旧日志文件将被自动删除。设置为 `0` 可禁用自动删除。 |
 | `log.compression` | 否 | `zip` | 轮换后日志文件的压缩格式（例如：`"zip"`、`"gz"`、`"tar.gz"`）。设置为 `null` 可禁用压缩。 |
 | `log.show_source` | 否 | `"auto"` | 控制日志中是否显示源文件位置。`"auto"`：仅在 DEBUG/TRACE 级别显示。`"always"`：始终显示。`"never"`：从不显示。 |
@@ -287,6 +288,21 @@ NextBridge 从四个来源加载驱动器（优先级高者覆盖低者）：
 
 驱动器模块必须在导入时调用 `drivers.registry.register()`，与内置驱动器使用相同契约。若名称与内置驱动器冲突，外部来源会**覆盖**内置。外部驱动器还会通过 `drivers.registry.register_cli()` 向 CLI 添加子命令（例如配对命令），这些子命令与内置驱动器一同在启动时发现。
 
+外部驱动也可通过 `DriverMeta.names` 提供本地化平台名，通过 `channel_model` 声明频道字段。WebUI 从这个 Pydantic 模型提取字段名、示例和必填状态；驱动实例配置表单仍从注册时的配置模型生成。以下仅展示元数据部分：
+
+```python
+from pydantic import BaseModel
+from drivers import DriverMeta, channel_field
+
+class Room(BaseModel):
+    room_id: str = channel_field("房间 ID", "Room ID", "abc")
+    thread: str | None = channel_field("话题", "Thread", "123", default=None)
+
+class DemoDriver:
+    meta = DriverMeta(platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room)
+    # ...
+```
+
 Pip 包通过 `pyproject.toml` 声明驱动器：
 
 ```toml
@@ -350,6 +366,7 @@ environment:
 | `plugins.admin.user` | 否 | `"admin"` | 管理 API 的用户名（HTTP Basic Auth） |
 | `plugins.admin.password` | 否 | `""` | 管理 API 访问密码（HTTP Basic Auth / WebUI 登录）。`admin.enable` 为 `true` 时必填 |
 | `plugins.admin.webui` | 否 | `true` | 当 `admin.enable` 为 `true` 时是否在 `/_nextbridge/ui/` 挂载内置 shadcn/ui WebUI 控制台。参见[WebUI 控制台](./webui) |
+| `plugins.admin.session_ttl_seconds` | 否 | `43200` | 登录会话有效期（秒），整数 `60`–`2592000`，默认 12 小时。重启后生效，不影响 Basic Auth。 |
 
 ```json
 {

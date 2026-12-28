@@ -506,23 +506,31 @@ async def test_sse_stream_emits_connected_event(env):
 
     auth_token = base64.b64encode(b"admin:secret-pass").decode("ascii")
     status_code = None
-    content_type = ""
-    first_chunk = b""
+    headers = {}
+    received = {}
     disconnect_event = asyncio.Event()
+    subscriptions = len(nb_log._log_subscribers)
+    bus = env["event_bus"]
+    handlers = list(bus._handlers.get("bridge.message", []))
 
     async def receive():
         await disconnect_event.wait()
         return {"type": "http.disconnect"}
 
     async def send(message):
-        nonlocal status_code, content_type, first_chunk
+        nonlocal status_code, headers
         if message["type"] == "http.response.start":
             status_code = message["status"]
-            headers = {k.lower(): v for k, v in message.get("headers", [])}
-            content_type = headers.get(b"content-type", b"").decode("latin-1")
-        elif message["type"] == "http.response.body" and not first_chunk:
-            first_chunk = message.get("body", b"")
-            disconnect_event.set()
+            headers = dict(message["headers"])
+        elif message["type"] == "http.response.body" and message.get("body"):
+            lines = message["body"].decode().splitlines()
+            event = lines[0].removeprefix("event: ")
+            received[event] = json.loads(lines[1].removeprefix("data: "))
+            if event == "connected":
+                await bus.emit_await("bridge.message", text="super-secret-token")
+                nb_log.get_logger("webui-test").info("event\nwith newline")
+            if {"bridge.message", "log"} <= received.keys():
+                disconnect_event.set()
 
     scope = {
         "type": "http",
@@ -537,18 +545,116 @@ async def test_sse_stream_emits_connected_event(env):
         "client": ("127.0.0.1", 12345),
         "server": ("test", 80),
     }
-    task = asyncio.create_task(env["app"](scope, receive, send))
-    await asyncio.wait_for(disconnect_event.wait(), timeout=5.0)
-    await asyncio.sleep(0.05)
-    if not task.done():
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+    await asyncio.wait_for(env["app"](scope, receive, send), timeout=5.0)
     assert status_code == 200
-    assert "text/event-stream" in content_type
-    assert first_chunk.startswith(b"event: connected")
+    assert headers[b"content-type"].startswith(b"text/event-stream")
+    assert headers[b"cache-control"] == b"no-cache"
+    assert headers[b"x-accel-buffering"] == b"no"
+    assert next(iter(received)) == "connected"
+    assert received["bridge.message"]["text"] == "***"
+    assert received["log"]["message"] == "event\nwith newline"
+    assert len(nb_log._log_subscribers) == subscriptions
+    assert bus._handlers["bridge.message"] == handlers
+
+
+@pytest.mark.asyncio
+async def test_raw_file_errors_and_platform_status(env, monkeypatch):
+    path = env["config_path"]
+    original = path.read_bytes()
+
+    def denied(*args, **kwargs):
+        raise PermissionError("private path that should not be disclosed")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "read_bytes", denied)
+            response = await client.get("/admin/config/raw")
+            assert response.status_code == 403
+            assert response.json()["error"]["code"] == "config_permission_denied"
+            assert "private path" not in response.text
+        with monkeypatch.context() as mp:
+            mp.setattr(config_io, "_atomic_write", denied)
+            response = await client.put(
+                "/admin/config/raw", json={"content": original.decode()}
+            )
+            assert response.status_code == 403
+            assert response.json()["error"]["code"] == "config_permission_denied"
+        for method in ("PUT", "DELETE"):
+            response = await client.request(
+                method, "/admin/drivers/unknown-platform/example", json={}
+            )
+            assert response.status_code == 400
+            assert response.json()["error"]["code"] == "unknown_platform"
+        assert (await client.delete("/admin/drivers/qq/absent")).status_code == 404
+        assert path.read_bytes() == original
+        path.write_bytes(b"\xff")
+        response = await client.get("/admin/config/raw")
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "config_encoding_error"
+        path.unlink()
+        assert (await client.get("/admin/config/raw")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_raw_update_audits_changed_fields_and_request_not_credentials(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+        headers={"User-Agent": "BridgeConsole/1.0", "X-Forwarded-For": "198.51.100.9"},
+    ) as client:
+        raw = (await client.get("/admin/config/raw")).json()["data"]
+        content = (
+            raw["content"]
+            .replace("secret-pass", "private-change")
+            .replace("command_prefix: nb", "command_prefix: nb\n  send_timeout: 12")
+        )
+        response = await client.put(
+            "/admin/config/raw",
+            json={"content": content, "apply_reload": False},
+            headers={"If-Match": raw["sha256"]},
+        )
+        assert response.status_code == 200, response.text
+        entries = (await client.get("/audit")).json()["data"]["entries"]
+        change = next(row for row in entries if row["event"] == "config.raw_update")
+        assert change["user_agent"] == "BridgeConsole/1.0"
+        assert change["source_ip"] == "127.0.0.1"
+        assert "private-change" not in str(change) and "secret-pass" not in str(change)
+        assert (
+            json.loads(change["before"])["changes"]["global.send_timeout"]
+            == "[missing]"
+        )
+        after = json.loads(change["after"])["changes"]
+        assert after["global.send_timeout"] == 12
+        assert after["global.plugins.admin.password"] == "[redacted]"
+
+
+@pytest.mark.parametrize(
+    ("text", "fmt"),
+    [('{"global": {}}', "json"), ("global: {}", "yaml"), ("[global]", "toml")],
+)
+def test_custom_config_suffix_format_detection(tmp_path, text, fmt):
+    from services.webui_support import config_format_for_path, parse_raw_config_text
+
+    path = tmp_path / "settings.conf"
+    path.write_text(text, encoding="utf-8")
+    assert config_format_for_path(path) == fmt
+    assert (
+        config_io.load_config(path)
+        == parse_raw_config_text(text, path)
+        == {"global": {}}
+    )
+    config_io.save_config({"global": {"send_timeout": 10}}, path)
+    assert config_format_for_path(path) == fmt
+    assert config_io.load_config(path)["global"]["send_timeout"] == 10
+    with pytest.raises(config_io.UnknownConfigFormat):
+        parse_raw_config_text("not a mapping", path)
+    with pytest.raises(json.JSONDecodeError):
+        parse_raw_config_text("global: {}", path.with_suffix(".json"))
 
 
 @pytest.mark.asyncio

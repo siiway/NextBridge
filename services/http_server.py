@@ -13,6 +13,7 @@ from fastapi.responses import RedirectResponse
 
 import services.logger as log
 from services.admin_api import build_admin_app
+from services.webui_support import SESSION_TTL_SECONDS
 
 if TYPE_CHECKING:
     from plugins.manager import PluginManager
@@ -101,6 +102,7 @@ class HttpServerManager:
         self._admin_user: str = ""
         self._admin_password: str = ""
         self._webui_enabled: bool = True
+        self._session_ttl_seconds = SESSION_TTL_SECONDS
         self._commit_hash: str | None = None
         self._is_dev: bool = False
         self._started_at: float = time.time()
@@ -185,11 +187,13 @@ class HttpServerManager:
         user: str = "",
         password: str = "",
         webui: bool = True,
+        session_ttl_seconds: int = SESSION_TTL_SECONDS,
     ) -> None:
         self._admin_enabled = enabled
         self._admin_user = user
         self._admin_password = password
         self._webui_enabled = webui
+        self._session_ttl_seconds = session_ttl_seconds
 
     def has_mounts(self) -> bool:
         return bool(self._mounts)
@@ -222,6 +226,7 @@ class HttpServerManager:
                 admin_user=self._admin_user,
                 admin_password=self._admin_password,
                 webui_enabled=self._webui_enabled,
+                session_ttl_seconds=self._session_ttl_seconds,
                 started_at=self._started_at,
                 commit_hash=self._commit_hash,
                 is_dev=self._is_dev,

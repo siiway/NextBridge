@@ -47,6 +47,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const translator = React.useRef(t);
   translator.current = t;
   const requestId = React.useRef(0);
+  const logLimit = React.useRef(300);
 
   const refreshAll = React.useCallback(async () => {
     const id = ++requestId.current;
@@ -61,6 +62,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         api.getConfig(),
       ]);
       if (id !== requestId.current) return;
+      logLimit.current = summary.log_memory_limit;
       setData({
         summary,
         drivers: drivers.drivers,
@@ -127,7 +129,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     const unsubState = liveStream.onState(setStreamState);
     const unsubEvent = liveStream.onEvent((evName, payload) => {
       if (evName === "log" && payload) {
-        setLiveLogs((prev) => [...prev.slice(-399), payload as LogEntry]);
+        setLiveLogs((prev) => [...prev, payload as LogEntry].slice(-logLimit.current));
       } else if (evName === "bridge.message" && payload) {
         setLatestMessage(payload as LiveBridgeMessageEvent);
       } else if (
@@ -143,7 +145,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       await Promise.all([
         refreshAll(),
         api
-          .getLogs({ limit: 150 })
+          .getLogs({ limit: 300 })
           .then(({ logs }) => {
             if (!disposed) setLiveLogs(logs);
           })

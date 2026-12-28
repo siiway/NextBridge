@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 from typing import Any, Literal
 
-from pydantic import field_validator
+from pydantic import BaseModel, field_validator
 
 import services.cqface as cqface
 import services.media as media
@@ -44,7 +44,7 @@ import services.logger as log
 from services.util import LRUDict, get_data_path, mask_url_credentials
 from services.config_schema import _DriverConfig, CoercedBool
 from services.config import get_proxy, get as get_config, UNSET
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 # Third-party libraries are imported inside DiscordDriver.__init__ so this module
 # can be imported (e.g. for CLI hook discovery) without them.
@@ -158,7 +158,24 @@ def resolve_native_command_name(prefix: str) -> str:
     return "nb"
 
 
+class DiscordChannel(BaseModel):
+    server_id: str = channel_field("服务器 ID", "Server ID", "123456789012345678")
+    channel_id: str = channel_field("频道 ID", "Channel ID", "987654321098765432")
+    webhook_url: str | None = channel_field(
+        "频道 Webhook URL",
+        "Channel Webhook URL",
+        "https://discord.com/api/webhooks/{id}/{token}",
+        default=None,
+    )
+
+
 class DiscordDriver(BaseDriver[DiscordConfig]):
+    meta = DriverMeta(
+        platform="discord",
+        display_name="Discord",
+        channel_model=DiscordChannel,
+    )
+
     def __init__(self, instance_id: str, config: DiscordConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global discord, aiohttp

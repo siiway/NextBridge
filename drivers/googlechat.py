@@ -37,9 +37,9 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import model_validator
+from pydantic import BaseModel, model_validator
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -80,7 +80,17 @@ _SCOPES = ["https://www.googleapis.com/auth/chat.bot"]
 _API_BASE = "https://chat.googleapis.com/v1"
 
 
+class GoogleChatChannel(BaseModel):
+    space_name: str = channel_field("Space 名称", "Space Name", "spaces/AAAAxxxx")
+
+
 class GoogleChatDriver(BaseDriver[GoogleChatConfig]):
+    meta = DriverMeta(
+        platform="googlechat",
+        display_name="Google Chat",
+        channel_model=GoogleChatChannel,
+    )
+
     def __init__(self, instance_id: str, config: GoogleChatConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, _ga_req, _sa, requests, ProxyConnector, HTTPAdapter, Retry

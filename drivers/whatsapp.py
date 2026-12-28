@@ -23,7 +23,9 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from drivers import BaseDriver
+from pydantic import BaseModel
+
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
@@ -58,7 +60,17 @@ class WhatsAppConfig(_DriverConfig):
     storage_dir: str = ""  # defaults to ~/.nextbridge/whatsapp/<instance_id>.db
 
 
+class WhatsAppChannel(BaseModel):
+    chat_id: str = channel_field("会话 JID", "Chat JID", "1234567890@g.us")
+
+
 class WhatsAppDriver(BaseDriver[WhatsAppConfig]):
+    meta = DriverMeta(
+        platform="whatsapp",
+        display_name="WhatsApp",
+        channel_model=WhatsAppChannel,
+    )
+
     def __init__(self, instance_id: str, config: WhatsAppConfig, bridge):
         super().__init__(instance_id, config, bridge)
         self._client = None

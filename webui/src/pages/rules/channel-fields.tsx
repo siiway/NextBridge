@@ -69,26 +69,13 @@ function ChannelFields({
   const platformDoc = getPlatformDoc(platformName);
 
   const keyOptions = React.useMemo<SmartComboOption[]>(() => {
-    const seen = new Set<string>();
-    const list: SmartComboOption[] = [];
-    for (const f of platformInfo?.channel_fields ?? []) {
-      seen.add(f.key);
-      list.push({
-        value: f.key,
-        label: f.key,
-        description: lang === "zh" ? f.label_zh : f.label_en,
-        badge: f.required ? (lang === "zh" ? "必填" : "req") : undefined,
-      });
-    }
-    if (platformName === "discord" && !seen.has("webhook_url")) {
-      list.push({
-        value: "webhook_url",
-        label: "webhook_url",
-        description: lang === "zh" ? "频道 Webhook URL" : "Channel Webhook URL",
-      });
-    }
-    return list;
-  }, [platformInfo, platformName, lang]);
+    return (platformInfo?.channel_fields ?? []).map((field) => ({
+      value: field.key,
+      label: field.key,
+      description: field.label[lang],
+      badge: field.required ? (lang === "zh" ? "必填" : "req") : undefined,
+    }));
+  }, [platformInfo, lang]);
 
   function updateField(index: number, patch: Partial<ChannelRow["fields"][number]>) {
     onChange({

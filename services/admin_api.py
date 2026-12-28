@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import mimetypes
 import secrets
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
 import services.audit as audit
 import services.config_io as config_io
 import services.logger as log
@@ -17,23 +20,26 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
-    StreamingResponse,
 )
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from prometheus_client import CONTENT_TYPE_LATEST
+from pydantic import BaseModel, ValidationError
 from services.reload import HOT_RELOAD_GLOBAL_KEYS, ReloadEngine, ReloadError
+from services.config_io import config_format_for_path
+from services.platform_catalog import valid_platform_name
+from services.routing_preview import simulate_routing
 from services.webui_support import (
     SENSITIVE_KEY_HINTS as _SENSITIVE_KEY_HINTS,
     SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
     SessionManager,
     build_metrics_summary,
-    config_format_for_path,
     diff_non_hot_global_keys,
     get_platform_catalog,
     merge_preserved_secrets,
     parse_raw_config_text,
-    simulate_routing,
-    try_import_driver,
+    resolve_driver,
     validate_full_config,
 )
 
@@ -109,8 +115,6 @@ class AdminError(Exception):
 
 def _safe(value: Any) -> Any:
     """Best-effort JSON-safe conversion (pydantic errors contain exotic objs)."""
-    import json
-
     try:
         return json.loads(json.dumps(value, default=str))
     except Exception:
@@ -136,12 +140,6 @@ def _err(status: int, code: str, message: str, details: Any = None) -> JSONRespo
     )
 
 
-def _client_ip(request: Request) -> str:
-    if request.client is None:
-        return ""
-    return request.client.host or ""
-
-
 def _redact(obj: Any, sensitive: frozenset[str]) -> Any:
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
@@ -159,8 +157,51 @@ def _redact(obj: Any, sensitive: frozenset[str]) -> Any:
     return obj
 
 
+def _driver_config_model(platform: str) -> type[BaseModel]:
+    entry = resolve_driver(platform)
+    if entry is None:
+        if not valid_platform_name(platform):
+            raise AdminError("Invalid platform name", code="invalid_platform")
+        raise AdminError(
+            f"Unknown or unavailable platform: {platform}", code="unknown_platform"
+        )
+    return entry[0]
+
+
+def _config_io_error(exc: OSError) -> AdminError:
+    # Do not include filesystem paths or OS exception details in responses.
+    if isinstance(exc, FileNotFoundError):
+        return AdminError("Config file not found", status=404, code="config_not_found")
+    if isinstance(exc, PermissionError):
+        return AdminError(
+            "NextBridge cannot access the config file. Check file and directory permissions.",
+            status=403,
+            code="config_permission_denied",
+        )
+    return AdminError("Config file I/O failed", status=500, code="config_io_error")
+
+
+def _validated_config(content: Any, path: Path) -> tuple[str, dict[str, Any]]:
+    if not isinstance(content, str):
+        raise AdminError("'content' must be a string", code="invalid_body")
+    try:
+        parsed = parse_raw_config_text(content, path)
+    except (ValueError, yaml.YAMLError) as exc:
+        # Parser exceptions may quote the entire line, including secrets.
+        raise AdminError(
+            "Invalid configuration syntax or unsupported format. Use JSON, YAML or TOML.",
+            code="config_parse_error",
+        ) from exc
+    _, errors = validate_full_config(parsed)
+    if errors:
+        raise AdminError(
+            "Configuration validation failed", code="invalid_config", details=errors
+        )
+    return content, parsed
+
+
 def _write_structured(data: dict, path: Path, *, backup: bool = True) -> None:
-    if path.suffix.lower() in {".yaml", ".yml"}:
+    if config_format_for_path(path) == "yaml":
         config_io.dump_yaml_roundtrip(data, path, backup=backup)
     else:
         config_io.save_config(data, path, backup=backup)
@@ -226,6 +267,7 @@ def build_admin_app(
     admin_enabled: bool = False,
     admin_user: str = "",
     admin_password: str = "",
+    session_ttl_seconds: int = SESSION_TTL_SECONDS,
     webui_enabled: bool = False,
     started_at: float | None = None,
     commit_hash: str | None = None,
@@ -240,7 +282,7 @@ def build_admin_app(
     """
     app = FastAPI()
     security = HTTPBasic(auto_error=False)
-    sessions = SessionManager()
+    sessions = SessionManager(ttl_seconds=session_ttl_seconds)
     boot_time = started_at if started_at is not None else time.time()
     assets_root = (webui_dir or _DEFAULT_WEBUI_DIR).resolve()
 
@@ -248,8 +290,17 @@ def build_admin_app(
     async def _on_admin_error(_request: Request, exc: AdminError) -> JSONResponse:
         return _err(exc.status, exc.code, str(exc), exc.details)
 
+    @app.exception_handler(config_io.UnknownConfigFormat)
+    async def _unknown_format(
+        _request: Request, exc: config_io.UnknownConfigFormat
+    ) -> JSONResponse:
+        return _err(400, "config_parse_error", str(exc))
+
     @app.exception_handler(ReloadError)
     async def _on_reload_error(_request: Request, exc: ReloadError) -> JSONResponse:
+        if isinstance(exc.__cause__, OSError) and exc.code == "config_parse_error":
+            error = _config_io_error(exc.__cause__)
+            return _err(error.status, error.code, str(error))
         return _err(_status_for_reload(exc.code), exc.code, str(exc), exc.details)
 
     @app.get("/health")
@@ -290,7 +341,7 @@ def build_admin_app(
             audit.record(
                 "auth.failure",
                 actor=credentials.username,
-                source_ip=_client_ip(request),
+                request=request,
                 result="fail",
             )
             raise HTTPException(status_code=401, headers=unauth_headers)
@@ -307,9 +358,11 @@ def build_admin_app(
 
     def _load_config_roundtrip(engine: ReloadEngine) -> dict:
         path = engine.config_path
-        if path is not None and path.suffix.lower() in {".yaml", ".yml"}:
+        if path is not None and config_format_for_path(path) == "yaml":
             try:
                 data = config_io.load_yaml_roundtrip(path)
+            except OSError as exc:
+                raise _config_io_error(exc) from exc
             except Exception as exc:
                 raise AdminError(
                     f"Failed to read config file: {exc}",
@@ -332,7 +385,7 @@ def build_admin_app(
                 status=404,
                 code="rules_not_found",
             )
-        if path.suffix.lower() in {".yaml", ".yml"}:
+        if config_format_for_path(path) == "yaml":
             try:
                 data = config_io.load_yaml_roundtrip(path)
             except Exception as exc:
@@ -358,7 +411,10 @@ def build_admin_app(
     def _conflict_guard(path: Path, expected: str | None, force: bool) -> None:
         if force or not expected:
             return
-        current = config_io.file_sha256(path)
+        try:
+            current = config_io.file_sha256(path)
+        except OSError as exc:
+            raise _config_io_error(exc) from exc
         if current != expected:
             raise AdminError(
                 "File changed on disk; re-read and retry or pass force=true",
@@ -381,7 +437,7 @@ def build_admin_app(
         async with engine.lock:
             rules = engine.parse_rules(data)
             if (
-                path.suffix.lower() in {".yaml", ".yml"}
+                config_format_for_path(path) == "yaml"
                 and isinstance(data.get("rules"), list)
                 and len(data["rules"]) == len(rules)
             ):
@@ -400,7 +456,7 @@ def build_admin_app(
         audit.record(
             event,
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=target,
             before=before,
             after={"rules": len(rules)},
@@ -422,7 +478,7 @@ def build_admin_app(
         request: Request,
         body: dict = Body(...),
     ) -> JSONResponse:
-        ip = _client_ip(request)
+        ip = audit.client_ip(request)
         if not sessions.check_rate_limit(ip):
             raise AdminError(
                 "Too many failed login attempts. Try again later.",
@@ -436,7 +492,7 @@ def build_admin_app(
             audit.record(
                 "auth.failure",
                 actor=username,
-                source_ip=ip,
+                request=request,
                 result="fail",
             )
             raise AdminError(
@@ -446,7 +502,7 @@ def build_admin_app(
             )
         sessions.clear_failures(ip)
         token = sessions.issue(admin_user)
-        audit.record("auth.login", actor=admin_user, source_ip=ip, result="ok")
+        audit.record("auth.login", actor=admin_user, request=request, result="ok")
         resp = _ok({"user": admin_user, "expires_in": sessions.ttl_seconds})
         resp.set_cookie(
             key=SESSION_COOKIE_NAME,
@@ -466,7 +522,7 @@ def build_admin_app(
             audit.record(
                 "auth.logout",
                 actor=actor,
-                source_ip=_client_ip(request),
+                request=request,
                 result="ok",
             )
         resp = _ok({"logged_out": True})
@@ -532,6 +588,7 @@ def build_admin_app(
                     ),
                 },
                 "hot_reload_keys": sorted(HOT_RELOAD_GLOBAL_KEYS),
+                "log_memory_limit": log.memory_limit(),
                 "config_path": str(reload_engine.config_path)
                 if reload_engine
                 else None,
@@ -641,7 +698,7 @@ def build_admin_app(
         audit.record(
             "binding.delete",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=f"{instance_id}:{platform_user_id}",
             result="ok",
         )
@@ -790,7 +847,7 @@ def build_admin_app(
         target = data["rules"][target_idx]
         before = dict(target)
         new_rule = {**rule, "id": rule_id}
-        if path.suffix.lower() in {".yaml", ".yml"} and isinstance(target, dict):
+        if config_format_for_path(path) == "yaml" and isinstance(target, dict):
             for key in list(target.keys()):
                 if key not in new_rule:
                     del target[key]
@@ -911,7 +968,7 @@ def build_admin_app(
         audit.record(
             "config.update",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             before=before,
             after=patch,
             result="ok",
@@ -961,7 +1018,7 @@ def build_admin_app(
             audit.record(
                 f"plugin.{action}",
                 actor=actor,
-                source_ip=_client_ip(request),
+                request=request,
                 target=name,
                 result="fail",
                 error=str(exc),
@@ -970,7 +1027,7 @@ def build_admin_app(
         audit.record(
             f"plugin.{action}",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=name,
             result="ok",
         )
@@ -1003,7 +1060,7 @@ def build_admin_app(
         audit.record(
             "driver.restart",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=instance_id,
             result="ok",
         )
@@ -1057,7 +1114,7 @@ def build_admin_app(
         audit.record(
             "driver.reload",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=instance_id,
             result="ok",
         )
@@ -1067,17 +1124,22 @@ def build_admin_app(
     async def _get_config_raw(_actor: str = Depends(_require_auth)) -> JSONResponse:
         engine = _engine()
         path = engine.config_path
-        if not path.is_file():
+        try:
+            payload = path.read_bytes()
+            content = payload.decode("utf-8")
+        except OSError as exc:
+            raise _config_io_error(exc) from exc
+        except UnicodeDecodeError as exc:
             raise AdminError(
-                "Config file not found", status=404, code="config_not_found"
-            )
-        content = path.read_text(encoding="utf-8")
+                "Config file must be UTF-8", code="config_encoding_error"
+            ) from exc
         return _ok(
             {
                 "content": content,
-                "format": config_format_for_path(path),
+                "format": config_format_for_path(path, content),
                 "path": str(path),
-                "sha256": config_io.file_sha256(path),
+                # Hash exactly what was returned, even if the file changes mid-request.
+                "sha256": hashlib.sha256(payload).hexdigest(),
             }
         )
 
@@ -1087,24 +1149,7 @@ def build_admin_app(
         _actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         engine = _engine()
-        content = body.get("content")
-        if not isinstance(content, str):
-            raise AdminError("'content' must be a string", code="invalid_body")
-        try:
-            parsed = parse_raw_config_text(content, engine.config_path)
-        except Exception as exc:
-            raise AdminError(
-                f"Failed to parse config: {exc}",
-                code="config_parse_error",
-                details=str(exc),
-            ) from exc
-        _, errors = validate_full_config(parsed)
-        if errors:
-            raise AdminError(
-                "Configuration validation failed",
-                code="invalid_config",
-                details=errors,
-            )
+        _, parsed = _validated_config(body.get("content"), engine.config_path)
         old_raw = engine.read_config_file()
         restart_keys = diff_non_hot_global_keys(old_raw, parsed)
         return _ok({"valid": True, "restart_keys": restart_keys})
@@ -1118,25 +1163,8 @@ def build_admin_app(
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
         engine = _engine()
-        content = body.get("content")
+        content, parsed = _validated_config(body.get("content"), engine.config_path)
         apply_reload = bool(body.get("apply_reload", True))
-        if not isinstance(content, str):
-            raise AdminError("'content' must be a string", code="invalid_body")
-        try:
-            parsed = parse_raw_config_text(content, engine.config_path)
-        except Exception as exc:
-            raise AdminError(
-                f"Failed to parse config: {exc}",
-                code="config_parse_error",
-                details=str(exc),
-            ) from exc
-        _, errors = validate_full_config(parsed)
-        if errors:
-            raise AdminError(
-                "Configuration validation failed",
-                code="invalid_config",
-                details=errors,
-            )
 
         reloaded_info: dict[str, Any] | None = None
         async with engine.lock:
@@ -1147,10 +1175,15 @@ def build_admin_app(
             )
             old_raw = engine.read_config_file()
             restart_keys = diff_non_hot_global_keys(old_raw, parsed)
-            backup_path = config_io.backup_file(engine.config_path)
-            config_io._atomic_write(engine.config_path, content.encode("utf-8"))
-            new_sha = config_io.file_sha256(engine.config_path)
+            payload = content.encode("utf-8")
+            try:
+                backup_path = config_io.backup_file(engine.config_path)
+                config_io._atomic_write(engine.config_path, payload)
+            except OSError as exc:
+                raise _config_io_error(exc) from exc
+            new_sha = hashlib.sha256(payload).hexdigest()
 
+        before, after = audit.config_diff(old_raw, parsed)
         if apply_reload:
             try:
                 reloaded_info = await engine.reload_all()
@@ -1158,9 +1191,11 @@ def build_admin_app(
                 audit.record(
                     "config.raw_update",
                     actor=actor,
-                    source_ip=_client_ip(request),
+                    request=request,
+                    before=before,
+                    after=after,
                     result="fail",
-                    error=str(exc),
+                    error=exc.code,
                 )
                 return _err(
                     _status_for_reload(exc.code),
@@ -1177,12 +1212,9 @@ def build_admin_app(
         audit.record(
             "config.raw_update",
             actor=actor,
-            source_ip=_client_ip(request),
-            after={
-                "format": config_format_for_path(engine.config_path),
-                "bytes": len(content.encode("utf-8")),
-                "restart_keys": restart_keys,
-            },
+            request=request,
+            before=before,
+            after=after,
             result="ok",
         )
         return _ok(
@@ -1206,8 +1238,7 @@ def build_admin_app(
         force: bool = False,
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
-        if platform == "global":
-            raise AdminError("Invalid platform name", code="invalid_platform")
+        config_cls = _driver_config_model(platform)
         clean_id = instance_id.strip()
         if not clean_id:
             raise AdminError("Instance ID cannot be empty", code="invalid_instance_id")
@@ -1219,17 +1250,6 @@ def build_admin_app(
         if not isinstance(raw_cfg, dict):
             raise AdminError("Driver config must be an object", code="invalid_body")
 
-        try_import_driver(platform)
-        from drivers.registry import get_driver
-
-        reg = get_driver(platform)
-        if reg is None:
-            raise AdminError(
-                f"Unknown or unavailable platform: {platform}",
-                status=404,
-                code="unknown_platform",
-            )
-        config_cls, _ = reg
         engine = _engine()
 
         async with engine.lock:
@@ -1249,13 +1269,11 @@ def build_admin_app(
             merged_cfg = merge_preserved_secrets(existing_inst, raw_cfg)
             try:
                 config_cls.model_validate(merged_cfg)
-            except Exception as exc:
-                errors_fn = getattr(exc, "errors", None)
-                details = errors_fn() if callable(errors_fn) else str(exc)
+            except ValidationError as exc:
                 raise AdminError(
-                    f"Invalid driver configuration: {exc}",
+                    "Invalid driver configuration",
                     code="invalid_driver_config",
-                    details=details,
+                    details=exc.errors(include_input=False, include_context=False),
                 ) from exc
 
             if not isinstance(platform_section, dict):
@@ -1270,13 +1288,16 @@ def build_admin_app(
             if driver_manager is not None:
                 updated_drivers = await engine.reload_drivers_locked()
 
-        sensitive = frozenset(getattr(bridge, "_sensitive", frozenset()))
+        before, after = audit.config_diff(
+            {platform: {clean_id: existing_inst}}, {platform: {clean_id: merged_cfg}}
+        )
         audit.record(
             "driver.config_update",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=f"{platform}.{clean_id}",
-            after=_redact(merged_cfg, sensitive),
+            before=before,
+            after=after,
             result="ok",
         )
         return _ok(
@@ -1298,8 +1319,7 @@ def build_admin_app(
         force: bool = False,
         actor: str = Depends(_require_auth),
     ) -> JSONResponse:
-        if platform == "global":
-            raise AdminError("Invalid platform name", code="invalid_platform")
+        _driver_config_model(platform)
         engine = _engine()
         async with engine.lock:
             full_raw = _load_config_roundtrip(engine)
@@ -1330,7 +1350,7 @@ def build_admin_app(
         audit.record(
             "driver.config_delete",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=f"{platform}.{instance_id}",
             result="ok",
         )
@@ -1346,109 +1366,61 @@ def build_admin_app(
     # ------------------------------------------------------------------
     # Real-time Server-Sent Events stream
     # ------------------------------------------------------------------
-    @app.get("/stream")
+    @app.get("/stream", response_class=EventSourceResponse)
     async def _stream(
-        request: Request,
         _actor: str = Depends(_require_auth),
-    ) -> StreamingResponse:
-        loop = asyncio.get_running_loop()
-        log_q = log.subscribe_logs(loop, maxsize=200)
-        evt_q: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=200)
-        registered_handlers: list[tuple[str, Any]] = []
+    ) -> AsyncIterator[ServerSentEvent]:
+        # FastAPI owns framing, keep-alives, proxy headers and disconnects.
+        log_q = log.subscribe_logs(asyncio.get_running_loop(), maxsize=200)
+        events: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=200)
+        handlers: list[tuple[str, Any]] = []
 
-        def _enqueue_event(name: str, payload: dict[str, Any]) -> None:
-            if evt_q.full():
-                try:
-                    evt_q.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-            try:
-                evt_q.put_nowait((name, payload))
-            except asyncio.QueueFull:
-                pass
+        def handler_for(name: str):
+            async def enqueue(**kwargs: Any) -> None:
+                payload = {k: _normalize_sse_value(v) for k, v in kwargs.items()}
+                if name == "bridge.message" and "text" in payload:
+                    text = str(payload["text"] or "")
+                    payload["text"] = (
+                        "***" if log.contains_sensitive(text) else text[:120]
+                    )
+                if events.full():
+                    events.get_nowait()
+                events.put_nowait((name, payload))
 
-        if event_bus is not None:
-            for ev_name in _SSE_EVENTS:
+            return enqueue
 
-                async def _handler(_ev: str = ev_name, **kwargs: Any) -> None:
-                    safe_payload = {
-                        k: _normalize_sse_value(v) for k, v in kwargs.items()
-                    }
-                    if _ev == "bridge.message" and "text" in safe_payload:
-                        txt = str(safe_payload["text"] or "")
-                        safe_payload["text"] = (
-                            "***" if log.contains_sensitive(txt) else txt[:120]
-                        )
-                    _enqueue_event(_ev, safe_payload)
-
-                event_bus.on(ev_name, _handler)
-                registered_handlers.append((ev_name, _handler))
-
-        async def _generator():
-            try:
-                yield f"event: connected\ndata: {json.dumps({'ts': time.time()})}\n\n"
-                while True:
-                    if await request.is_disconnected():
-                        break
-                    sent_any = False
-                    while not log_q.empty():
-                        entry = log_q.get_nowait()
-                        yield f"event: log\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n"
-                        sent_any = True
-                    while not evt_q.empty():
-                        ev_name, payload = evt_q.get_nowait()
-                        data = json.dumps(
-                            {"event": ev_name, "ts": time.time(), **payload},
-                            ensure_ascii=False,
-                            default=str,
-                        )
-                        yield f"event: {ev_name}\ndata: {data}\n\n"
-                        sent_any = True
-                    if sent_any:
-                        await asyncio.sleep(0.05)
-                        continue
-                    log_task = asyncio.create_task(log_q.get())
-                    evt_task = asyncio.create_task(evt_q.get())
-                    try:
-                        done, _ = await asyncio.wait(
-                            {log_task, evt_task},
-                            timeout=15.0,
-                            return_when=asyncio.FIRST_COMPLETED,
-                        )
-                    finally:
-                        # A disconnect can cancel the stream during asyncio.wait().
-                        log_task.cancel()
-                        evt_task.cancel()
-                    if not done:
-                        yield ": ping\n\n"
-                        continue
-                    for task in done:
-                        if task is log_task:
-                            entry = task.result()
-                            yield f"event: log\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n"
-                        elif task is evt_task:
-                            ev_name, payload = task.result()
-                            data = json.dumps(
-                                {"event": ev_name, "ts": time.time(), **payload},
-                                ensure_ascii=False,
-                                default=str,
-                            )
-                            yield f"event: {ev_name}\ndata: {data}\n\n"
-            finally:
-                log.unsubscribe_logs(log_q)
-                if event_bus is not None:
-                    for ev_name, handler in registered_handlers:
-                        event_bus.off(ev_name, handler)
-
-        return StreamingResponse(
-            _generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        # Keep both reads alive: cancelling a losing read on every event can
+        # discard a log or notification that arrived during the other yield.
+        log_read = asyncio.create_task(log_q.get())
+        event_read = asyncio.create_task(events.get())
+        try:
+            if event_bus is not None:
+                for name in _SSE_EVENTS:
+                    handler = handler_for(name)
+                    event_bus.on(name, handler)
+                    handlers.append((name, handler))
+            yield ServerSentEvent(event="connected", data={"ts": time.time()})
+            while True:
+                done, _ = await asyncio.wait(
+                    (log_read, event_read), return_when=asyncio.FIRST_COMPLETED
+                )
+                if log_read in done:
+                    entry = log_read.result()
+                    log_read = asyncio.create_task(log_q.get())
+                    yield ServerSentEvent(event="log", data=entry)
+                if event_read in done:
+                    name, payload = event_read.result()
+                    event_read = asyncio.create_task(events.get())
+                    yield ServerSentEvent(
+                        event=name, data={"event": name, "ts": time.time(), **payload}
+                    )
+        finally:
+            log_read.cancel()
+            event_read.cancel()
+            log.unsubscribe_logs(log_q)
+            if event_bus is not None:
+                for name, handler in handlers:
+                    event_bus.off(name, handler)
 
     # ------------------------------------------------------------------
     # Full reload + deprecated alias
@@ -1462,7 +1434,7 @@ def build_admin_app(
         audit.record(
             "reload.full",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             result="ok",
             after=result,
         )
@@ -1492,7 +1464,7 @@ def build_admin_app(
         audit.record(
             "driver.restart",
             actor=actor,
-            source_ip=_client_ip(request),
+            request=request,
             target=instance_id,
             result="ok",
         )

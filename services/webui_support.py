@@ -5,11 +5,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import importlib
-import importlib.util
 import json
 import secrets
-import sys
 import time
 import tomllib
 from collections import defaultdict, deque
@@ -18,12 +15,16 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from services.config_io import config_format_for_path
 from services.config_schema import GlobalConfig
-from services.message import NormalizedMessage
+from services.platform_catalog import (
+    get_platform_catalog as get_platform_catalog,
+    resolve_driver,
+    valid_platform_name,
+)
 from services.reload import HOT_RELOAD_GLOBAL_KEYS
 
 if TYPE_CHECKING:
-    from services.bridge import Bridge
     from services.metrics import MetricsCollector
 
 SESSION_COOKIE_NAME = "nb_session"
@@ -31,6 +32,8 @@ SESSION_TTL_SECONDS = 12 * 3600
 _RATE_WINDOW_SECONDS = 5 * 60
 _RATE_MAX_FAILURES = 8
 
+# Credential keys for config redaction, preservation and preview masking.
+# Message filtering uses registered secret values, not these substrings.
 SENSITIVE_KEY_HINTS = (
     "password",
     "secret",
@@ -221,435 +224,18 @@ def build_metrics_summary(metrics: MetricsCollector | None) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Platform metadata & JSON Schema discovery
-# ---------------------------------------------------------------------------
-
-
-def _field(
-    key: str,
-    label_zh: str,
-    label_en: str,
-    placeholder: str = "",
-    *,
-    required: bool = True,
-) -> dict[str, Any]:
-    return {
-        "key": key,
-        "label_zh": label_zh,
-        "label_en": label_en,
-        "placeholder": placeholder,
-        "required": required,
-    }
-
-
-PLATFORM_CATALOG: dict[str, dict[str, Any]] = {
-    "qq": {
-        "name_zh": "QQ (OneBot / NapCat)",
-        "name_en": "QQ (OneBot / NapCat)",
-        "channel_fields": [
-            _field("group_id", "群号", "Group ID", "123456789", required=False),
-            _field(
-                "user_id", "私聊 QQ 号", "User ID (DM)", "987654321", required=False
-            ),
-        ],
-    },
-    "discord": {
-        "name_zh": "Discord",
-        "name_en": "Discord",
-        "channel_fields": [
-            _field("server_id", "服务器 ID", "Server ID", "123456789012345678"),
-            _field("channel_id", "频道 ID", "Channel ID", "987654321098765432"),
-        ],
-    },
-    "telegram": {
-        "name_zh": "Telegram",
-        "name_en": "Telegram",
-        "channel_fields": [
-            _field("chat_id", "会话 / 群组 ID", "Chat ID", "-1001234567890"),
-        ],
-    },
-    "feishu": {
-        "name_zh": "飞书 / Lark",
-        "name_en": "Feishu / Lark",
-        "channel_fields": [
-            _field("chat_id", "群聊 ID", "Chat ID", "oc_xxxxxxxx"),
-        ],
-    },
-    "dingtalk": {
-        "name_zh": "钉钉",
-        "name_en": "DingTalk",
-        "channel_fields": [
-            _field(
-                "open_conversation_id",
-                "会话 ID",
-                "Open Conversation ID",
-                "cidxxxxxxxx",
-            ),
-        ],
-    },
-    "yunhu": {
-        "name_zh": "云湖",
-        "name_en": "Yunhu",
-        "channel_fields": [
-            _field("chat_id", "群聊 / 用户 ID", "Chat ID", "12345678"),
-            _field(
-                "chat_type", "类型 (group/user)", "Chat Type", "group", required=False
-            ),
-        ],
-    },
-    "kook": {
-        "name_zh": "KOOK",
-        "name_en": "KOOK",
-        "channel_fields": [
-            _field("channel_id", "频道 ID", "Channel ID", "1234567890"),
-        ],
-    },
-    "matrix": {
-        "name_zh": "Matrix",
-        "name_en": "Matrix",
-        "channel_fields": [
-            _field("room_id", "房间 ID", "Room ID", "!abc123:matrix.org"),
-        ],
-    },
-    "mattermost": {
-        "name_zh": "Mattermost",
-        "name_en": "Mattermost",
-        "channel_fields": [
-            _field("channel_id", "频道 ID", "Channel ID", "channel_id"),
-        ],
-    },
-    "rocketchat": {
-        "name_zh": "Rocket.Chat",
-        "name_en": "Rocket.Chat",
-        "channel_fields": [
-            _field("room_id", "房间 ID", "Room ID", "GENERAL"),
-        ],
-    },
-    "signal": {
-        "name_zh": "Signal",
-        "name_en": "Signal",
-        "channel_fields": [
-            _field("recipient", "群组或手机号", "Recipient", "+12025551234"),
-        ],
-    },
-    "slack": {
-        "name_zh": "Slack",
-        "name_en": "Slack",
-        "channel_fields": [
-            _field("channel_id", "频道 ID", "Channel ID", "C0123456789"),
-        ],
-    },
-    "teams": {
-        "name_zh": "Microsoft Teams",
-        "name_en": "Microsoft Teams",
-        "channel_fields": [
-            _field("conversation_id", "会话 ID", "Conversation ID", "19:xxx@thread"),
-            _field(
-                "service_url",
-                "服务地址",
-                "Service URL",
-                "https://smba.trafficmanager.net/apis/",
-                required=False,
-            ),
-        ],
-    },
-    "googlechat": {
-        "name_zh": "Google Chat",
-        "name_en": "Google Chat",
-        "channel_fields": [
-            _field("space_name", "Space 名称", "Space Name", "spaces/AAAAxxxx"),
-        ],
-    },
-    "vocechat": {
-        "name_zh": "VoceChat",
-        "name_en": "VoceChat",
-        "channel_fields": [
-            _field("gid", "群组 ID", "Group ID", "1", required=False),
-            _field("uid", "私聊用户 ID", "User ID", "2", required=False),
-        ],
-    },
-    "whatsapp": {
-        "name_zh": "WhatsApp",
-        "name_en": "WhatsApp",
-        "channel_fields": [
-            _field("chat_id", "会话 JID", "Chat JID", "1234567890@g.us"),
-        ],
-    },
-    "webhook": {
-        "name_zh": "Webhook",
-        "name_en": "Webhook",
-        "channel_fields": [
-            _field("target", "目标标识", "Target Key", "default", required=False),
-        ],
-    },
-}
-
-
-def try_import_driver(platform: str) -> None:
-    """Best-effort import of a built-in driver module to populate registry."""
-    if not platform or not platform.isidentifier():
-        return
-    module_name = f"drivers.{platform}"
-    if module_name in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec(module_name) is not None:
-            importlib.import_module(module_name)
-    except Exception:
-        # Optional system/pip dependencies (e.g. libmagic for neonize) may be absent.
-        pass
-
-
-def get_platform_catalog(*, discover: bool = True) -> list[dict[str, Any]]:
-    """Return platform metadata paired with registered Pydantic config schemas."""
-    from drivers.registry import all_drivers
-
-    if discover:
-        for platform in PLATFORM_CATALOG:
-            try_import_driver(platform)
-
-    registry = all_drivers()
-    names = sorted(set(PLATFORM_CATALOG) | set(registry))
-    items: list[dict[str, Any]] = []
-    for name in names:
-        meta = PLATFORM_CATALOG.get(name, {})
-        reg_entry = registry.get(name)
-        schema: dict[str, Any] | None = None
-        capabilities: list[str] = []
-        loaded = reg_entry is not None
-        if reg_entry is not None:
-            config_cls, driver_cls = reg_entry
-            try:
-                schema = config_cls.model_json_schema()
-            except Exception:
-                schema = None
-            driver_meta = getattr(driver_cls, "meta", None)
-            caps = getattr(driver_meta, "capabilities", None) or ()
-            capabilities = sorted(getattr(c, "name", str(c)).lower() for c in caps)
-        items.append(
-            {
-                "platform": name,
-                "name_zh": meta.get("name_zh", name),
-                "name_en": meta.get("name_en", name),
-                "channel_fields": meta.get("channel_fields", []),
-                "loaded": loaded,
-                "capabilities": capabilities,
-                "config_schema": schema,
-            }
-        )
-    return items
-
-
-# ---------------------------------------------------------------------------
-# Routing Dry-Run Simulator
-# ---------------------------------------------------------------------------
-
-
-def _diagnose_match_block(
-    bridge: Bridge, msg: NormalizedMessage, match_cfg: dict | None
-) -> str | None:
-    if not match_cfg:
-        return None
-    keywords = match_cfg.get("keywords") or []
-    if keywords:
-        text = (msg.text or "").lower()
-        if not any(str(k).lower() in text for k in keywords):
-            return "keyword_mismatch"
-    users = match_cfg.get("users") or {}
-    include = {str(x) for x in (users.get("include") or [])}
-    exclude = {str(x) for x in (users.get("exclude") or [])}
-    if not include and not exclude:
-        return None
-    identity: set[str] = set()
-    if msg.user_id:
-        identity.add(str(msg.user_id))
-        try:
-            from services.db import msg_db
-
-            global_id = msg_db().get_global_user_id(msg.instance_id, msg.user_id)
-            if global_id:
-                identity.add(str(global_id))
-        except Exception:
-            pass
-    if exclude and identity & exclude:
-        return "user_excluded"
-    if include and not (identity & include):
-        return "user_not_included"
-    return None
-
-
-def simulate_routing(bridge: Bridge, payload: dict[str, Any]) -> dict[str, Any]:
-    """Dry-run routing evaluation without writing to DB or sending messages."""
-    instance_id = str(payload.get("instance_id") or "").strip()
-    if not instance_id:
-        raise ValueError("instance_id is required")
-
-    platform = str(payload.get("platform") or "").strip()
-    if not platform and instance_id in bridge._senders:
-        platform = str(bridge._senders[instance_id][0] or "")
-    if not platform:
-        platform = "unknown"
-
-    channel = payload.get("channel") or {}
-    if not isinstance(channel, dict):
-        raise ValueError("channel must be an object")
-
-    user = str(payload.get("user") or "Alice")
-    user_id = str(payload.get("user_id") or "10001")
-    username = str(payload.get("username") or "")
-    text = str(payload.get("text") or "")
-
-    msg = NormalizedMessage(
-        platform=platform,
-        instance_id=instance_id,
-        channel=dict(channel),
-        user_id=user_id,
-        nickname=user,
-        username=username,
-        text=text,
-        message_id="dry-run",
-    )
-    bridge.sanitize_names(msg)
-
-    results: list[dict[str, Any]] = []
-    matched_count = 0
-
-    for idx, rule in enumerate(bridge._rules):
-        if not isinstance(rule, dict):
-            continue
-        rule_id = str(rule.get("id") or f"rule-{idx + 1}")
-        rule_type = "connect" if rule.get("type") == "connect" else "forward"
-        raw_base_msg = rule.get("msg")
-        base_msg_cfg: dict[str, Any] = (
-            raw_base_msg if isinstance(raw_base_msg, dict) else {}
-        )
-
-        match_reason = _diagnose_match_block(bridge, msg, rule.get("match"))
-        if match_reason is not None:
-            results.append(
-                {
-                    "rule_id": rule_id,
-                    "type": rule_type,
-                    "matched": False,
-                    "reason": match_reason,
-                    "deliveries": [],
-                }
-            )
-            continue
-
-        if rule_type == "connect":
-            raw_channels = rule.get("channels")
-            channels: dict[str, Any] = (
-                raw_channels if isinstance(raw_channels, dict) else {}
-            )
-            if instance_id not in channels:
-                reason = "instance_not_in_rule"
-                matched = False
-            elif not bridge._matches_channel(msg, channels):
-                reason = "channel_mismatch"
-                matched = False
-            else:
-                reason = "matched"
-                matched = True
-            targets: dict[str, Any] = channels
-        else:
-            raw_from = rule.get("from")
-            from_cfg: dict[str, Any] = raw_from if isinstance(raw_from, dict) else {}
-            raw_to = rule.get("to")
-            to_cfg: dict[str, Any] = raw_to if isinstance(raw_to, dict) else {}
-            if instance_id not in from_cfg:
-                reason = "instance_not_in_rule"
-                matched = False
-            elif not bridge._matches_from(msg, from_cfg):
-                reason = "channel_mismatch"
-                matched = False
-            else:
-                reason = "matched"
-                matched = True
-            targets = to_cfg
-
-        deliveries: list[dict[str, Any]] = []
-        if matched:
-            matched_count += 1
-            for target_id, raw_target in targets.items():
-                if not isinstance(raw_target, dict):
-                    continue
-                target_channel = {k: v for k, v in raw_target.items() if k != "msg"}
-                raw_override = raw_target.get("msg")
-                override_msg: dict[str, Any] = (
-                    raw_override if isinstance(raw_override, dict) else {}
-                )
-                merged_msg = {**base_msg_cfg, **override_msg}
-                skipped_echo = bridge._should_skip_echo(target_id, target_channel, msg)
-                if skipped_echo:
-                    continue
-                formatted_text, extra = bridge._build_formatted(msg, merged_msg)
-                target_platform = ""
-                if target_id in bridge._senders:
-                    target_platform = str(bridge._senders[target_id][0] or "")
-                blocked_sensitive = bridge._is_sensitive(formatted_text)
-                deliveries.append(
-                    {
-                        "target_instance": target_id,
-                        "target_platform": target_platform or "unknown",
-                        "target_channel": target_channel,
-                        "formatted_text": "*** (blocked sensitive)"
-                        if blocked_sensitive
-                        else formatted_text,
-                        "rich_header": extra.get("rich_header"),
-                        "webhook_title": extra.get("webhook_title"),
-                        "blocked_sensitive": blocked_sensitive,
-                        "skipped_echo": False,
-                    }
-                )
-
-        results.append(
-            {
-                "rule_id": rule_id,
-                "type": rule_type,
-                "matched": matched,
-                "reason": reason,
-                "deliveries": deliveries,
-            }
-        )
-
-    return {
-        "input": {
-            "instance_id": instance_id,
-            "platform": platform,
-            "channel": channel,
-            "user": msg.user,
-            "user_id": user_id,
-            "text": msg.text,
-        },
-        "matched_rules": matched_count,
-        "total_rules": len(results),
-        "results": results,
-    }
-
-
-# ---------------------------------------------------------------------------
 # Full config parsing, validation, and secret preservation
 # ---------------------------------------------------------------------------
 
 
-def config_format_for_path(path: Path) -> str:
-    ext = path.suffix.lower()
-    if ext in {".yaml", ".yml"}:
-        return "yaml"
-    if ext == ".toml":
-        return "toml"
-    return "json"
-
-
 def parse_raw_config_text(text: str, path: Path) -> dict[str, Any]:
     """Parse raw config text according to *path*'s extension."""
-    ext = path.suffix.lower()
-    if ext in {".yaml", ".yml"}:
+    fmt = config_format_for_path(path, text)
+    if fmt == "yaml":
         import yaml
 
         parsed = yaml.safe_load(text)
-    elif ext == ".toml":
+    elif fmt == "toml":
         parsed = tomllib.loads(text)
     else:
         parsed = json.loads(text)
@@ -664,8 +250,6 @@ def validate_full_config(
     raw: dict[str, Any], *, require_admin_password: bool = True
 ) -> tuple[GlobalConfig | None, list[dict[str, Any]]]:
     """Validate global config and every driver instance section."""
-    from drivers.registry import all_drivers
-
     errors: list[dict[str, Any]] = []
     validated_global: GlobalConfig | None = None
 
@@ -689,14 +273,37 @@ def validate_full_config(
                     }
                 )
         except ValidationError as exc:
-            errors.append({"section": "global", "errors": exc.errors()})
+            errors.append(
+                {
+                    "section": "global",
+                    "errors": exc.errors(include_input=False, include_context=False),
+                }
+            )
 
-    for platform in raw:
-        if platform == "global":
-            continue
-        try_import_driver(str(platform))
+    external = set()
+    if validated_global is not None:
+        drivers = validated_global.plugins.drivers
+        for name, entry in drivers.external.items():
+            if valid_platform_name(name) and entry.module.strip():
+                external.add(name)
+            else:
+                errors.append(
+                    {
+                        "section": f"global.plugins.drivers.external.{name}",
+                        "message": "Invalid external driver name or empty module",
+                    }
+                )
+        for name in drivers.enabled:
+            if name in external or (name in raw and name != "global"):
+                continue  # Instance sections are checked below.
+            if resolve_driver(name) is None:
+                errors.append(
+                    {
+                        "section": "global.plugins.drivers.enabled",
+                        "message": f"Unknown or unavailable platform: {name}",
+                    }
+                )
 
-    registry = all_drivers()
     for platform, instances in raw.items():
         if platform == "global":
             continue
@@ -708,18 +315,37 @@ def validate_full_config(
                 }
             )
             continue
-        reg_entry = registry.get(platform)
-        if reg_entry is None:
+        reg_entry = resolve_driver(platform)
+        if reg_entry is None and platform not in external:
+            errors.append(
+                {
+                    "section": str(platform),
+                    "message": f"Unknown or unavailable platform: {platform}",
+                }
+            )
             continue
-        config_cls, _ = reg_entry
         for inst_id, inst_raw in instances.items():
+            if reg_entry is None:
+                # A newly declared external driver might only load after restart.
+                # Never import a module specified by an untrusted config draft.
+                if not isinstance(inst_raw, dict):
+                    errors.append(
+                        {
+                            "section": f"{platform}.{inst_id}",
+                            "message": "Driver config must be an object",
+                        }
+                    )
+                continue
+            config_cls, _ = reg_entry
             try:
                 config_cls.model_validate(inst_raw)
             except ValidationError as exc:
                 errors.append(
                     {
                         "section": f"{platform}.{inst_id}",
-                        "errors": exc.errors(),
+                        "errors": exc.errors(
+                            include_input=False, include_context=False
+                        ),
                     }
                 )
 

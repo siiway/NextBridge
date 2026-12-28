@@ -36,13 +36,14 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 import services.media as media
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
 from services.db import msg_db
 from services.message_format import apply_rich_header
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 # Third-party SDKs are imported inside DingTalkDriver.__init__ so this module can
 # be imported (e.g. for CLI hook discovery) without them.
@@ -70,7 +71,20 @@ class DingTalkConfig(_DriverConfig):
 _DINGTALK_ENDPOINT = "api.dingtalk.com"
 
 
+class DingTalkChannel(BaseModel):
+    open_conversation_id: str = channel_field(
+        "会话 ID", "Open Conversation ID", "cidxxxxxxxx"
+    )
+
+
 class DingTalkDriver(BaseDriver[DingTalkConfig]):
+    meta = DriverMeta(
+        platform="dingtalk",
+        display_name="DingTalk",
+        names={"zh": "钉钉"},
+        channel_model=DingTalkChannel,
+    )
+
     def __init__(self, instance_id: str, config: DingTalkConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp

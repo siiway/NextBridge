@@ -4,6 +4,14 @@ import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { api, ApiError } from "@/lib/api";
 
+const configErrorMessages: Record<string, string> = {
+  config_permission_denied: "configDenied",
+  config_io_error: "configReadWriteError",
+  config_encoding_error: "configEncodingError",
+  config_not_found: "configMissing",
+  config_parse_error: "configFormatError",
+};
+
 interface HotDraft {
   values: Record<string, string | boolean>;
   sha: string | null;
@@ -120,7 +128,8 @@ export function useConfiguration() {
         await refreshAll();
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : t("actionFailed");
+      const key = err instanceof ApiError ? configErrorMessages[err.code] : undefined;
+      const message = key ? t(key) : err instanceof Error ? err.message : t("actionFailed");
       setFeedback({
         kind: "destructive",
         message:

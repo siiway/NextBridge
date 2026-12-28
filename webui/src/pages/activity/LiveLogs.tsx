@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRightIcon, CopyIcon, Trash2Icon } from "lucide-react";
+import { ChevronRightIcon, CopyIcon, HistoryIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { SmartCombobox } from "@/components/smart-combobox";
 import { Badge } from "@/components/ui/badge";
@@ -10,8 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TabsContent } from "@/components/ui/tabs";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
+import { api } from "@/lib/api";
 import type { LogEntry } from "@/lib/types";
-import { RecordSheet, RecordStatus, SearchRecords } from "./RecordTools";
+import { RecordSheet, RecordStatus, SearchRecords, useRecordPage } from "./RecordTools";
 
 const levels = {
   DEBUG: "secondary",
@@ -143,7 +144,10 @@ function LogTable({ rows, paused }: { rows: LogEntry[]; paused: boolean }) {
 }
 
 export function LiveLogs({ active, paused }: { active: boolean; paused: boolean }) {
-  const { liveLogs } = useAppData();
+  const { liveLogs, data } = useAppData();
+  const limit = data.summary?.log_memory_limit ?? 300;
+  const [history, setHistory] = useState<LogEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const { t, lang } = useI18n();
   const [level, setLevel] = useState("ALL");
   const [source, setSource] = useState("");
@@ -152,16 +156,39 @@ export function LiveLogs({ active, paused }: { active: boolean; paused: boolean 
   const rows = useMemo(() => {
     if (!active) return [];
     const term = query.trim().toLowerCase();
-    return liveLogs.filter(
-      (entry) =>
-        entry.seq > clearedSeq &&
-        (level === "ALL" || level === entry.level) &&
-        (!source || moduleName(entry) === source) &&
-        (!term || `${moduleName(entry)} ${entry.message}`.toLowerCase().includes(term)),
-    );
-  }, [active, liveLogs, clearedSeq, level, source, query]);
+    // A history request can overlap incoming SSE entries. Merge by sequence once.
+    const firstLive = liveLogs[0]?.seq ?? Infinity;
+    const earlier = history.filter((entry) => entry.seq < firstLive);
+    return [...earlier, ...liveLogs]
+      .slice(-limit)
+      .filter(
+        (entry) =>
+          entry.seq > clearedSeq &&
+          (level === "ALL" || level === entry.level) &&
+          (!source || moduleName(entry) === source) &&
+          (!term || `${moduleName(entry)} ${entry.message}`.toLowerCase().includes(term)),
+      );
+  }, [active, history, liveLogs, limit, clearedSeq, level, source, query]);
+  const { visible, footer, resetPage } = useRecordPage([...rows].reverse(), 300);
+  useEffect(() => {
+    resetPage();
+  }, [level, source, query, clearedSeq]);
+
+  async function loadHistory() {
+    setLoadingHistory(true);
+    try {
+      const { logs } = await api.getLogs({ limit });
+      setHistory(logs);
+      setClearedSeq(0);
+      resetPage();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("actionFailed"));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
   if (!active) return null;
-  const sources = [...new Set(liveLogs.map(moduleName).filter(Boolean))].sort();
+  const sources = [...new Set([...history, ...liveLogs].map(moduleName).filter(Boolean))].sort();
 
   async function copyLogs() {
     const text = rows
@@ -192,7 +219,17 @@ export function LiveLogs({ active, paused }: { active: boolean; paused: boolean 
             <CardTitle className="tabular-nums">
               {t("tabLogs")} ({rows.length})
             </CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {limit > 300 && (
+                <Button variant="outline" size="sm" disabled={loadingHistory} onClick={loadHistory}>
+                  <HistoryIcon data-icon="inline-start" />
+                  {loadingHistory
+                    ? t("loading")
+                    : lang === "zh"
+                      ? "读取缓冲历史"
+                      : "Load buffered history"}
+                </Button>
+              )}
               <Button variant="outline" size="sm" disabled={!rows.length} onClick={copyLogs}>
                 <CopyIcon data-icon="inline-start" />
                 {t("copyLogs")}
@@ -201,7 +238,7 @@ export function LiveLogs({ active, paused }: { active: boolean; paused: boolean 
                 variant="ghost"
                 size="sm"
                 disabled={!rows.length}
-                onClick={() => setClearedSeq(Math.max(...liveLogs.map((row) => row.seq)))}
+                onClick={() => setClearedSeq(liveLogs.at(-1)?.seq ?? history.at(-1)?.seq ?? 0)}
               >
                 <Trash2Icon data-icon="inline-start" />
                 {t("clearView")}
@@ -240,7 +277,7 @@ export function LiveLogs({ active, paused }: { active: boolean; paused: boolean 
         </CardHeader>
         <CardContent className="min-w-0">
           {rows.length ? (
-            <LogTable rows={rows} paused={paused} />
+            <LogTable rows={visible.reverse()} paused={paused} />
           ) : (
             <RecordStatus
               empty={t("noLogs")}
@@ -248,6 +285,7 @@ export function LiveLogs({ active, paused }: { active: boolean; paused: boolean 
             />
           )}
         </CardContent>
+        {footer}
       </Card>
     </TabsContent>
   );

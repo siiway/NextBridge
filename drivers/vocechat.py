@@ -34,8 +34,9 @@ import json
 
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -60,7 +61,18 @@ class VoceChatConfig(_DriverConfig):
     proxy: str | None = UNSET
 
 
+class VoceChatChannel(BaseModel):
+    gid: str | None = channel_field("群组 ID", "Group ID", "1", default=None)
+    uid: str | None = channel_field("私聊用户 ID", "User ID", "2", default=None)
+
+
 class VoceChatDriver(BaseDriver[VoceChatConfig]):
+    meta = DriverMeta(
+        platform="vocechat",
+        display_name="VoceChat",
+        channel_model=VoceChatChannel,
+    )
+
     def __init__(self, instance_id: str, config: VoceChatConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

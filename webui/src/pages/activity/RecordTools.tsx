@@ -92,17 +92,17 @@ export function RecordStatus({
 
 const PAGE_SIZE = 15;
 
-export function useRecordPage<T>(records: T[]) {
+export function useRecordPage<T>(records: T[], pageSize = PAGE_SIZE) {
   const { lang } = useI18n();
   const [page, setPage] = useState(1);
-  const pages = Math.ceil(records.length / PAGE_SIZE);
+  const pages = Math.ceil(records.length / pageSize);
   const current = Math.min(page, Math.max(1, pages));
-  const start = (current - 1) * PAGE_SIZE;
+  const start = (current - 1) * pageSize;
   const footer = pages > 1 && (
     <CardFooter>
       <Pagination className="justify-between" aria-label={lang === "zh" ? "分页" : "Pagination"}>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {start + 1}–{Math.min(start + PAGE_SIZE, records.length)} / {records.length}
+          {start + 1}–{Math.min(start + pageSize, records.length)} / {records.length}
         </span>
         <PaginationContent>
           <PaginationItem>
@@ -136,7 +136,7 @@ export function useRecordPage<T>(records: T[]) {
       </Pagination>
     </CardFooter>
   );
-  return { visible: records.slice(start, start + PAGE_SIZE), footer, resetPage: () => setPage(1) };
+  return { visible: records.slice(start, start + pageSize), footer, resetPage: () => setPage(1) };
 }
 
 export function RecordSheet({

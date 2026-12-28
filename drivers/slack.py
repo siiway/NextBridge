@@ -34,8 +34,9 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import BaseModel
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -88,7 +89,17 @@ def _verify_slack_signature(signing_secret: str, headers, body: bytes) -> bool:
     return _hmac.compare_digest(expected, signature)
 
 
+class SlackChannel(BaseModel):
+    channel_id: str = channel_field("频道 ID", "Channel ID", "C0123456789")
+
+
 class SlackDriver(BaseDriver[SlackConfig]):
+    meta = DriverMeta(
+        platform="slack",
+        display_name="Slack",
+        channel_model=SlackChannel,
+    )
+
     def __init__(self, instance_id: str, config: SlackConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

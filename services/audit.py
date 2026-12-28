@@ -4,18 +4,25 @@ import json
 import os
 import threading
 from collections import deque
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
 import loguru
 import services.logger as log
 from loguru import logger
+from pydantic import BaseModel
+from starlette.requests import Request
+
+from services.config_schema import GlobalConfig
 
 AUDIT_LEVEL = "AUDIT"
 """Custom loguru level used exclusively by the audit sink."""
 
 _TRUNCATE_LIMIT = 500
+_USER_AGENT_LIMIT = 256
+_MISSING = object()
 _sink_id: int | None = None
 _event_bus: Any = None
 _audit_log_path: Path | None = None
@@ -30,22 +37,118 @@ except ValueError:
 
 def _audit_format(record: "loguru.Record") -> str:
     entry = record["extra"].get("audit", {})
-    text = json.dumps(entry, ensure_ascii=False, default=str)
-    # loguru treats the callable's return value as a format template, so
-    # escape braces to keep the JSON literal intact.
-    text = text.replace("{", "{{").replace("}", "}}")
-    return log.replace_sensitive(text) + "\n"
+    # Interpolate as data, not Loguru markup or a format template.
+    record["extra"]["audit_line"] = json.dumps(entry, ensure_ascii=False, default=str)
+    return "{extra[audit_line]}\n"
 
 
 def _audit_filter(record: "loguru.Record") -> bool:
     return "audit" in record["extra"]
 
 
+def client_ip(request: Request) -> str:
+    """Use only the ASGI peer address; never parse forwarded headers here."""
+    client = request.client
+    return client.host if client and client.host else ""
+
+
+def _user_agent(request: Request) -> str:
+    raw = log.replace_sensitive(request.headers.get("user-agent", ""))
+    text = "".join(c if c.isprintable() else " " for c in raw).strip()
+    if len(text) > _USER_AGENT_LIMIT:
+        return text[: _USER_AGENT_LIMIT - 3] + "..."
+    return text
+
+
+def _mask(value: Any) -> Any:
+    # Mask before JSON escaping and truncation, and before fan-out to all sinks.
+    if isinstance(value, str):
+        return "***" if log.contains_sensitive(value) else value
+    if isinstance(value, dict):
+        return {k: _mask(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mask(v) for v in value]
+    return value
+
+
 def _truncate(value: Any, limit: int = _TRUNCATE_LIMIT) -> str | None:
     if value is None:
         return None
+    value = _mask(value)
     text = value if isinstance(value, str) else json.dumps(value, default=str)
     return text if len(text) <= limit else text[:limit] + "..."
+
+
+def _config_changes(
+    before: dict, after: dict, prefix: str = "", model: type[BaseModel] | None = None
+) -> Iterator[tuple[str, Any, Any]]:
+    # Only schema-defined names may be logged. Driver/plugin keys can themselves
+    # contain credentials (e.g. user-defined HTTP headers and account mappings).
+    for index, key in enumerate(dict.fromkeys([*before, *after])):
+        old, new = before.get(key, _MISSING), after.get(key, _MISSING)
+        child: type[BaseModel] | None = None
+        annotation = None
+        expand = False
+        if not prefix:
+            if key == "global":
+                path, child = "global", GlobalConfig
+            else:
+                path = f"drivers[{index}]"
+                expand = True
+        elif model is None:
+            expand = "." not in prefix
+            segment = "instances" if expand else "fields"
+            path = f"{prefix}.{segment}[{index}]"
+        elif key in model.model_fields:
+            path = f"{prefix}.{key}"
+            annotation = model.model_fields[key].annotation
+            if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+                child = annotation
+        else:
+            path = f"{prefix}.*[{index}]"
+
+        # Walk known sections and at most two driver levels (instance, field).
+        if child or expand:
+            left = {} if old is _MISSING else old
+            right = {} if new is _MISSING else new
+            if isinstance(left, dict) and isinstance(right, dict) and (left or right):
+                yield from _config_changes(left, right, path, child)
+                continue
+        if type(old) is not type(new) or old != new:
+            yield (
+                path,
+                _config_value(path, old, annotation),
+                _config_value(path, new, annotation),
+            )
+
+
+def _config_value(path: str, value: Any, annotation: Any) -> Any:
+    """Expose only global booleans, fixed choices, and selected numeric controls."""
+    if value is _MISSING:
+        return "[missing]"
+    if annotation is bool and isinstance(value, bool):
+        return value
+    if get_origin(annotation) is Literal and value in get_args(annotation):
+        return value
+    if path in {"global.send_timeout", "global.http.port", "global.log.retention_days"}:
+        if isinstance(value, (int, float)) and 0 <= value <= 1_000_000_000:
+            return value
+    return "[redacted]"
+
+
+def config_diff(before: dict, after: dict) -> tuple[dict, dict]:
+    """Return aligned snapshots of changed fields that fit the audit JSON limit."""
+    left: dict[str, Any] = {"changes": {}, "truncated": False}
+    right: dict[str, Any] = {"changes": {}, "truncated": False}
+    for path, old, new in _config_changes(before, after):
+        left["changes"][path] = old
+        right["changes"][path] = new
+        if any(len(json.dumps(item)) > _TRUNCATE_LIMIT for item in (left, right)):
+            for item in (left, right):
+                del item["changes"][path]
+                item["truncated"] = True
+            break
+    return left, right
 
 
 def configure(
@@ -92,6 +195,7 @@ def record(
     event: str,
     *,
     actor: str = "",
+    request: Request | None = None,
     source_ip: str = "",
     target: str = "",
     before: Any = None,
@@ -106,13 +210,16 @@ def record(
     entry = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "event": event,
-        "actor": actor,
-        "source_ip": source_ip,
-        "target": target,
+        "actor": log.replace_sensitive(actor),
+        "source_ip": log.replace_sensitive(
+            client_ip(request) if request is not None else source_ip
+        ),
+        "user_agent": _user_agent(request) if request is not None else "",
+        "target": log.replace_sensitive(target),
         "before": _truncate(before),
         "after": _truncate(after),
         "result": result,
-        "error": error,
+        "error": log.replace_sensitive(error),
     }
     logger.bind(audit=entry).log(AUDIT_LEVEL, "")
 

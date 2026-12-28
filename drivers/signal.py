@@ -30,12 +30,14 @@ import base64
 import json
 import mimetypes
 
+from pydantic import BaseModel
+
 import services.media as media
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
 from services.message_format import apply_rich_header
 from services.config import get_proxy, UNSET
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 
 # Third-party libraries are imported inside SignalDriver.__init__ so this module can be
@@ -51,7 +53,17 @@ class SignalConfig(_DriverConfig):
     proxy: str | None = UNSET
 
 
+class SignalChannel(BaseModel):
+    recipient: str = channel_field("群组或手机号", "Recipient", "+12025551234")
+
+
 class SignalDriver(BaseDriver[SignalConfig]):
+    meta = DriverMeta(
+        platform="signal",
+        display_name="Signal",
+        channel_model=SignalChannel,
+    )
+
     def __init__(self, instance_id: str, config: SignalConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

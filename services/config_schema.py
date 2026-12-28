@@ -88,6 +88,11 @@ class LoggingConfig(BaseModel):
     file_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "DEBUG"
     """File log verbosity level. Default is DEBUG to capture all log messages."""
 
+    memory_limit: int = Field(
+        default=log.DEFAULT_MEMORY_LIMIT, strict=True, ge=1, le=log.MAX_MEMORY_LIMIT
+    )
+    """Number of recent redacted log entries kept in memory for the WebUI (1–10,000)."""
+
     dir: str | None = "logs"
     """Directory path for log files. If None or empty, file logging is disabled.
     Log files are automatically created with timestamp-based names."""
@@ -190,6 +195,11 @@ class AdminApiConfig(BaseModel):
 
     webui: CoercedBool = True
     """Serve the built-in shadcn/ui WebUI at ``/_nextbridge/ui/`` when ``enable`` is true."""
+
+    session_ttl_seconds: int = Field(
+        default=12 * 3600, strict=True, ge=60, le=30 * 24 * 3600
+    )
+    """WebUI session lifetime in seconds (1 minute to 30 days; default: 12 hours)."""
 
 
 class ExternalDriverConfig(BaseModel):

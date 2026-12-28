@@ -58,6 +58,8 @@ _sensitive: set[str] = set()
 _show_source_mode: str = "always"
 
 # ── In-memory redacted log buffer for WebUI / SSE ──
+DEFAULT_MEMORY_LIMIT = 300
+MAX_MEMORY_LIMIT = 10_000
 _LOG_LEVEL_NO = {
     "TRACE": 5,
     "DEBUG": 10,
@@ -67,7 +69,7 @@ _LOG_LEVEL_NO = {
     "CRITICAL": 50,
 }
 _log_lock = threading.Lock()
-_log_buffer: deque[dict[str, Any]] = deque(maxlen=300)
+_log_buffer: deque[dict[str, Any]] = deque(maxlen=DEFAULT_MEMORY_LIMIT)
 _log_seq = 0
 _log_subscribers: list[
     tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]
@@ -285,19 +287,40 @@ def _memory_sink(message: "loguru.Message") -> None:
             pass
 
 
+def memory_limit() -> int:
+    """Return the capacity of the redacted in-memory log buffer."""
+    with _log_lock:
+        assert _log_buffer.maxlen is not None
+        return _log_buffer.maxlen
+
+
+def set_memory_limit(limit: int) -> None:
+    """Resize the redacted log buffer, retaining the newest entries in order."""
+    global _log_buffer
+    if type(limit) is not int or not 1 <= limit <= MAX_MEMORY_LIMIT:
+        raise ValueError(
+            f"Log memory limit must be an integer from 1 to {MAX_MEMORY_LIMIT}"
+        )
+    with _log_lock:
+        if _log_buffer.maxlen != limit:
+            _log_buffer = deque(_log_buffer, maxlen=limit)
+
+
 def get_recent_logs(
     limit: int = 200,
     level: str | None = None,
     name: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return recent redacted log entries from the in-memory ring buffer."""
-    limit = max(1, min(int(limit), 300))
+    """Return recent matching entries, bounded by the redacted ring buffer capacity."""
+    limit = max(1, int(limit))
     min_no = _LOG_LEVEL_NO.get(level.upper(), 0) if level else 0
     needle = name.strip().lower() if name else ""
     with _log_lock:
         items = list(_log_buffer)
+    if not min_no and not needle:
+        return items[-limit:]
     out: list[dict[str, Any]] = []
-    for entry in items:
+    for entry in reversed(items):
         if min_no and _LOG_LEVEL_NO.get(entry["level"], 0) < min_no:
             continue
         if needle:
@@ -305,7 +328,10 @@ def get_recent_logs(
             if needle not in hay:
                 continue
         out.append(entry)
-    return out[-limit:]
+        if len(out) == limit:
+            break
+    out.reverse()
+    return out
 
 
 def subscribe_logs(

@@ -22,7 +22,7 @@ Open `http://<host>:<http.port>/_nextbridge/ui/` after startup. When `/` is not 
 
 ## Authentication & Security
 
-- The WebUI provides a dedicated sign-in screen backed by an `HttpOnly; SameSite=Strict` signed session cookie (12-hour TTL). Passwords are never stored in browser `localStorage`.
+- The WebUI provides a dedicated sign-in screen backed by an `HttpOnly; SameSite=Strict` signed session cookie (12-hour TTL). Passwords are never stored in browser `localStorage`. Set `global.plugins.admin.session_ttl_seconds` to change the lifetime.
 - Failed login attempts are rate-limited per IP (8 failures within 5 minutes returns `429`).
 - HTTP Basic Auth remains fully supported for `curl`, automation scripts, and Prometheus scraping.
 - Every write action and failed authentication is recorded in `logs/audit.log`, and secrets in the live log stream are redacted to `***`.
@@ -43,7 +43,7 @@ Assets are loaded with relative paths and automatically respect `global.http.roo
 - **Overview**: Throughput, delivery reliability, healthy drivers and routing metrics appear above the topology and platform traffic chart. Select a node to filter drivers or a link or rule name to edit its rule. Tabs below show drivers, rules, live activity and system details.
 - **Rules**: Filter by direction, instance and keywords. Select a rule ID for details or use its row menu to edit channels, filters and message templates in separate sections or switch to source mode. The simulator shows matches and delivery previews without sending messages.
 - **Drivers & Plugins**: Filter by platform, source and status. Inspect details, restart or reload drivers and enable or disable plugins. The driver editor generates fields for the selected platform. Blank or masked (`***`) secret fields retain their previous values.
-- **Activity**: View, pause or copy SSE logs, search audit entries by event and outcome, compare changes in the details panel, and inspect or remove account bindings created via `/nb bind`.
+- **Activity**: View, pause or copy SSE logs, search audit entries by event and outcome, compare changes in the details panel, and inspect or remove account bindings created via `/nb bind`. Audit search includes User-Agent. When `global.log.memory_limit` exceeds 300, select Load buffered history to browse older in-memory entries by page.
 - **Settings**: Edit six hot-reloadable options. Only explicitly selecting Full config requests the raw file, including secrets. Edit alongside the configuration reference, validate changes, check for conflicts and save with a `.bak` backup and restart notices.
 
 ## Developing the Frontend

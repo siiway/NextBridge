@@ -12,8 +12,86 @@ import { useI18n } from "@/context/i18n-context";
 import type { AuditEntry } from "@/lib/types";
 import { RecordSheet, RecordStatus, SearchRecords, useRecordPage } from "./RecordTools";
 
+function parseChanges(text: string | null) {
+  if (!text) return null;
+  try {
+    const value = JSON.parse(text);
+    if (!value?.changes || typeof value.changes !== "object" || Array.isArray(value.changes))
+      return null;
+    return { changes: value.changes as Record<string, unknown>, truncated: value.truncated === true };
+  } catch {
+    // Older entries may be plain text or truncated JSON.
+    return null;
+  }
+}
+
+function AuditChanges({ entry }: { entry: AuditEntry }) {
+  const { lang } = useI18n();
+  const before = parseChanges(entry.before);
+  const after = parseChanges(entry.after);
+  const left = lang === "zh" ? "变更前" : "Before";
+  const right = lang === "zh" ? "变更后" : "After";
+  if (!before || !after) {
+    return (["before", "after"] as const).map(
+      (key) =>
+        entry[key] && (
+          <Card key={key}>
+            <CardHeader>
+              <CardTitle>{key === "before" ? left : right}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <pre className="whitespace-pre-wrap text-xs/relaxed">{entry[key]}</pre>
+            </CardContent>
+          </Card>
+        ),
+    );
+  }
+  const paths = Object.keys(after.changes);
+  function display(value: unknown) {
+    if (value === "[redacted]") return lang === "zh" ? "已脱敏" : "Redacted";
+    if (value === "[missing]") return "—";
+    return String(value);
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{lang === "zh" ? "配置变更" : "Configuration changes"}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {paths.length ? (
+          <Table className="table-fixed">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-1/2">{lang === "zh" ? "字段" : "Field"}</TableHead>
+                <TableHead>{left}</TableHead>
+                <TableHead>{right}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {paths.map((path) => (
+                <TableRow key={path} className="[&_td]:whitespace-normal">
+                  <TableCell className="font-mono text-xs">{path}</TableCell>
+                  <TableCell>{display(before.changes[path])}</TableCell>
+                  <TableCell>{display(after.changes[path])}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <p>{lang === "zh" ? "没有字段值变化" : "No field values changed"}</p>
+        )}
+        {after.truncated && (
+          <p className="text-muted-foreground">
+            {lang === "zh" ? "仅显示部分变更" : "Some changes were omitted"}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function AuditTable({ entries }: { entries: AuditEntry[] }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [selected, setSelected] = useState<AuditEntry | null>(null);
   const resultLabel = (entry: AuditEntry) =>
     t(entry.result === "ok" ? "auditResultOk" : "auditResultFail");
@@ -91,6 +169,7 @@ function AuditTable({ entries }: { entries: AuditEntry[] }) {
             [t("colTime")]: selected.ts,
             [t("colTarget")]: selected.target || "—",
             [t("colActor")]: [selected.actor, selected.source_ip].filter(Boolean).join(" / ") || "—",
+            ...(selected.user_agent ? { "User-Agent": selected.user_agent } : {}),
           }}
         >
           {selected.error && (
@@ -98,27 +177,7 @@ function AuditTable({ entries }: { entries: AuditEntry[] }) {
               <AlertDescription className="whitespace-pre-wrap">{selected.error}</AlertDescription>
             </Alert>
           )}
-          {(["before", "after"] as const).map(
-            (key) =>
-              selected[key] && (
-                <Card key={key}>
-                  <CardHeader>
-                    <CardTitle>
-                      {lang === "zh"
-                        ? key === "before"
-                          ? "变更前"
-                          : "变更后"
-                        : key === "before"
-                          ? "Before"
-                          : "After"}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <pre className="whitespace-pre-wrap text-xs/relaxed">{selected[key]}</pre>
-                  </CardContent>
-                </Card>
-              ),
-          )}
+          <AuditChanges entry={selected} />
         </RecordSheet>
       )}
     </>
@@ -144,7 +203,10 @@ export function AuditRecords({
     if (event && event !== row.event) return false;
     return (
       !term ||
-      [row.event, row.target, row.actor, row.source_ip, row.error].join(" ").toLowerCase().includes(term)
+      [row.event, row.target, row.actor, row.source_ip, row.user_agent, row.error]
+        .join(" ")
+        .toLowerCase()
+        .includes(term)
     );
   });
   const events = [...new Set(rows.map((row) => row.event))].sort();
@@ -184,7 +246,9 @@ export function AuditRecords({
           <div className="flex flex-wrap gap-2">
             <SearchRecords
               label={
-                lang === "zh" ? "搜索事件、目标、操作者或 IP…" : "Search events, targets, actors or IPs…"
+                lang === "zh"
+                  ? "搜索事件、目标、操作者、IP 或 User-Agent…"
+                  : "Search events, targets, actors, IPs or User-Agent…"
               }
               value={query}
               onChange={(next) => {

@@ -30,8 +30,9 @@ import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -59,7 +60,20 @@ _TOKEN_URL = "https://login.microsoftonline.com/botframework.com/oauth2/v2.0/tok
 _SCOPE = "https://api.botframework.com/.default"
 
 
+class TeamsChannel(BaseModel):
+    conversation_id: str = channel_field("会话 ID", "Conversation ID", "19:xxx@thread")
+    service_url: str | None = channel_field(
+        "服务地址", "Service URL", "https://smba.trafficmanager.net/apis/", default=None
+    )
+
+
 class TeamsDriver(BaseDriver[TeamsConfig]):
+    meta = DriverMeta(
+        platform="teams",
+        display_name="Microsoft Teams",
+        channel_model=TeamsChannel,
+    )
+
     def __init__(self, instance_id: str, config: TeamsConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

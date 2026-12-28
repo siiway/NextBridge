@@ -36,8 +36,10 @@ import time
 from typing import Any, TypedDict
 from urllib.parse import urlencode
 
+from pydantic import BaseModel
+
 import services.logger as log
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -317,7 +319,17 @@ def _command_filter():
     return filters.COMMAND & ~filters.UpdateType.EDITED_MESSAGE
 
 
+class TelegramChannel(BaseModel):
+    chat_id: str = channel_field("会话 / 群组 ID", "Chat ID", "-1001234567890")
+
+
 class TelegramDriver(BaseDriver[TelegramConfig]):
+    meta = DriverMeta(
+        platform="telegram",
+        display_name="Telegram",
+        channel_model=TelegramChannel,
+    )
+
     def __init__(self, instance_id: str, config: TelegramConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global httpx, Image, UnidentifiedImageError

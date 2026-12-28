@@ -33,11 +33,11 @@ export function DriverIdentity({
     const transport = getPlatformDoc(info.platform)?.transport;
     return {
       value: info.platform,
-      label: lang === "zh" ? info.name_zh : info.name_en,
+      label: info.name[lang],
       description: transport?.[lang] ?? info.platform,
       badge: info.platform,
       icon: <PlatformIcon platform={info.platform} className="size-4" />,
-      keywords: [info.name_zh, info.name_en, transport?.zh, transport?.en].join(" "),
+      keywords: [...Object.values(info.name), transport?.zh, transport?.en].join(" "),
     };
   });
   return (

@@ -352,6 +352,7 @@ async def main():
         return
 
     # Logging configuration
+    log.set_memory_limit(validated_global.log.memory_limit)
     log.set_show_source(validated_global.log.show_source)
     log.set_console_level(validated_global.log.level)
     log.set_stdlib_levels(validated_global.log.level)
@@ -599,6 +600,7 @@ async def main():
                 user=admin_cfg.user,
                 password=admin_cfg.password,
                 webui=bool(admin_cfg.webui),
+                session_ttl_seconds=admin_cfg.session_ttl_seconds,
             )
             logger.info("Admin API enabled at /_nextbridge/*")
             if admin_cfg.webui:

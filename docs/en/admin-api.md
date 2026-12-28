@@ -45,7 +45,7 @@ Error:
 }
 ```
 
-Common status codes: `400` validation error, `401` authentication failure, `404` unknown target, `409` optimistic-lock conflict, `503` reload engine unavailable.
+Common status codes: `400` validation error, `401` authentication failure, `403` config filesystem access denied, `404` unknown target, `409` optimistic-lock conflict, `503` reload engine unavailable.
 
 ## Read endpoints
 
@@ -65,6 +65,10 @@ Common status codes: `400` validation error, `401` authentication failure, `404`
 | `GET` | `/_nextbridge/stream` | SSE live stream (`log`, `bridge.message`, `driver.*`, `plugin.*`) |
 | `GET` | `/_nextbridge/ui/` | Built-in shadcn/ui WebUI Console (when `plugins.admin.webui` is `true`); public sign-in page, `503` if not built |
 
+`/platforms` returns localized `name` and `channel_fields[].label` objects with `zh` and `en` keys alongside the original flat fields. Driver updates and deletions check the registry: invalid or unknown platforms return `400`, missing instances on known platforms return `404`. For a declared but not yet loaded external driver, validation checks structure without importing modules from a draft.
+
+`/logs` defaults to 200 entries, capped at `log_memory_limit` from `/summary`. `/stream` uses native FastAPI SSE with automatic keep-alives. The hash from `/admin/config/raw` covers the bytes read in that request. Missing files, permission failures and invalid UTF-8 return `404`, `403` and `400` respectively. Known extensions determine the format; custom paths with unknown extensions are checked for JSON, TOML and YAML mappings, in that order.
+
 ## Rules
 
 Rules are stored in the rules file (`rules.yaml` / `rules.json` / `rules.toml`), which remains the source of truth. Every write is validated, backed up (`.bak`), written atomically, then hot-reloaded.
@@ -76,7 +80,7 @@ Rules are stored in the rules file (`rules.yaml` / `rules.json` / `rules.toml`),
 | `PUT` | `/_nextbridge/admin/rules/{id}` | Replace the rule with this id (drops omitted optional keys while preserving YAML rule comments) |
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | Merge the body into the rule with this id |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | Delete the rule with this id |
-| `POST` | `/_nextbridge/admin/rules/test` | Dry-run routing simulator: returns matched rules and rendered previews without sending |
+| `POST` | `/_nextbridge/admin/rules/test` | Dry-run routing simulator: returns matched rules and rendered previews without sending. Shares matching, target selection, echo filtering and formatting with live routing; commands, send middleware and dispatch are not executed. |
 
 ### Optimistic concurrency
 
@@ -137,6 +141,6 @@ Sending `SIGHUP` to the process performs the same full reload as `POST /_nextbri
 
 Every write operation and authentication failure is appended to `logs/audit.log` (rotated using the `global.log.*` rotation settings) as one JSON object per line, and emitted on the event bus as `audit.<event>`. Fields:
 
-`ts`, `event`, `actor`, `source_ip`, `target`, `before`, `after`, `result`, `error`.
+`ts`, `event`, `actor`, `source_ip`, `user_agent`, `target`, `before`, `after`, `result`, `error`.
 
-Only the last 500 characters of `before` / `after` are kept.
+`source_ip` is the ASGI peer address. `user_agent` is sanitized and capped at 256 characters; full headers are never stored. For `config.raw_update` and `driver.config_update`, `before` / `after` contain JSON strings with `changes` and `truncated`, each limited to 500 characters. Only changed fields are shown. Sensitive values and dynamic driver keys are masked. `[missing]` denotes absence; `[redacted]` denotes a masked value.

@@ -49,7 +49,7 @@ export function RuntimeDetail({
       kind: "kv_grid",
       title: t("driverHealthTitle"),
       data: {
-        [t("colPlatform")]: row.platform?.[lang === "zh" ? "name_zh" : "name_en"] ?? status.platform,
+        [t("colPlatform")]: row.platform?.name[lang] ?? status.platform,
         [t("colState")]: status.state,
         [t("colHealth")]: statusLabel(status.health, t),
         [t("restarts")]: status.restart_count,

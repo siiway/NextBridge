@@ -955,8 +955,8 @@ export const RAW_CONFIG_SECTIONS: RawConfigSectionDoc[] = [
     anchor: { zh: "configuration#日志配置", en: "configuration#logging-configuration" },
     summary: { zh: "控制台/文件日志级别、目录、轮换大小、保留天数与压缩格式。", en: "Console/file log levels, directory, rotation, retention, and compression." },
     tips: {
-      zh: ["dir 为 null 时禁用文件日志；show_source 可选 auto / always / never。"],
-      en: ["Set dir to null to disable file logs; show_source accepts auto / always / never."],
+      zh: ["dir 为 null 时禁用文件日志；show_source 可选 auto / always / never。", "memory_limit 控制脱敏日志缓冲条数，范围 1–10000，默认 300，重启后生效。"],
+      en: ["Set dir to null to disable file logs; show_source accepts auto / always / never.", "memory_limit holds 1–10000 redacted log entries (default 300). Restart to apply."],
     },
   },
   {
@@ -994,8 +994,8 @@ export const RAW_CONFIG_SECTIONS: RawConfigSectionDoc[] = [
     anchor: { zh: "configuration#插件配置", en: "configuration#plugin-configuration" },
     summary: { zh: "外部驱动/插件模块、自动重启策略、健康检查及 Admin API/WebUI 凭据。", en: "External modules, auto-restart policy, health checks, and Admin API/WebUI credentials." },
     tips: {
-      zh: ["切勿将 plugins.admin.enable 设 true 时清空 password，否则校验会失败并拒绝保存。"],
-      en: ["Keep plugins.admin.password non-empty while plugins.admin.enable is true."],
+      zh: ["切勿将 plugins.admin.enable 设 true 时清空 password，否则校验会失败并拒绝保存。", "admin.session_ttl_seconds 配置登录有效期（60–2592000 秒，默认 43200），重启后生效。"],
+      en: ["Keep plugins.admin.password non-empty while plugins.admin.enable is true.", "admin.session_ttl_seconds sets the session lifetime (60–2592000 seconds, default 43200). Restart to apply."],
     },
   },
   {
