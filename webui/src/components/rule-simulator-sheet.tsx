@@ -1,30 +1,12 @@
 import * as React from "react";
-import {
-  AlertCircleIcon,
-  CheckCircle2Icon,
-  FlaskConicalIcon,
-  PlayIcon,
-  XCircleIcon,
-} from "lucide-react";
+import { AlertCircleIcon, ArrowLeftIcon, PlayIcon } from "lucide-react";
 import { PlatformIcon } from "@/components/platform-icon";
 import { SmartCombobox, type SmartComboOption } from "@/components/smart-combobox";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemContent } from "@/components/ui/item";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -35,15 +17,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/context/i18n-context";
 import { api } from "@/lib/api";
-import type {
-  DriverStatus,
-  PlatformInfo,
-  RuleObject,
-  SimulationResult,
-} from "@/lib/types";
+import type { DriverStatus, PlatformInfo, RuleObject, SimulationResult } from "@/lib/types";
+import { SimulationResults } from "@/pages/rules/simulation-results";
 
 export function RuleSimulatorSheet({
   open,
@@ -69,6 +48,7 @@ export function RuleSimulatorSheet({
   const [error, setError] = React.useState("");
   const [result, setResult] = React.useState<SimulationResult | null>(null);
 
+  const [stage, setStage] = React.useState("input");
   const instanceOptions = React.useMemo<SmartComboOption[]>(
     () =>
       Object.entries(drivers).map(([id, st]) => ({
@@ -135,8 +115,19 @@ export function RuleSimulatorSheet({
     }
   }, [open, instanceId, drivers, prefillForInstance]);
 
+  // A result describes one exact input, not the next variation of the draft.
+  React.useEffect(() => {
+    setResult(null);
+    setStage("input");
+    setError("");
+  }, [instanceId, channelKey, channelValue, user, userId, text]);
+
+  const selected = JSON.stringify([instanceId, channelKey, channelValue]);
+
   async function runSimulation() {
     setError("");
+    setResult(null);
+    setStage("input");
     setBusy(true);
     try {
       const channel: Record<string, string> = {};
@@ -150,6 +141,7 @@ export function RuleSimulatorSheet({
         text,
       });
       setResult(res);
+      setStage("result");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
@@ -157,235 +149,145 @@ export function RuleSimulatorSheet({
     }
   }
 
+  const inputLabel = lang === "zh" ? "试跑输入" : "Test input";
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent size="md" className="gap-0">
-        <SheetHeader className="shrink-0 border-b pr-12 sm:pl-6">
-          <SheetTitle className="flex items-center gap-2">
-            <FlaskConicalIcon className="size-4" />
-            {t("simTitle")}
-          </SheetTitle>
+      <SheetContent size="lg" className="gap-0">
+        <SheetHeader className="shrink-0 gap-1 border-b pr-12">
+          <SheetTitle>{t("simTitle")}</SheetTitle>
           <SheetDescription>{t("simDesc")}</SheetDescription>
         </SheetHeader>
-
-        <div className="nb-scroll-stable min-h-0 flex flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-5 [overflow-wrap:anywhere] sm:px-6">
-          <FieldGroup>
-            {prefillOptions.length > 0 && (
-              <Field>
-                <FieldLabel htmlFor="nb-sim-prefill">{t("simPrefill")}</FieldLabel>
-                <SmartCombobox
-                  id="nb-sim-prefill"
-                  options={prefillOptions}
-                  value=""
-                  placeholder={t("simPrefillPlaceholder")}
-                  emptyText={t("commandEmpty")}
-                  onValueChange={(sig) => {
-                    const [inst, key, val] = JSON.parse(sig) as [string, string, string];
-                    if (inst) {
-                      setInstanceId(inst);
-                      setChannelKey(key ?? "");
-                      setChannelValue(val ?? "");
-                    }
-                  }}
-                />
-              </Field>
-            )}
-
-            <Field>
-              <FieldLabel htmlFor="nb-sim-source">{t("simSource")}</FieldLabel>
-              <SmartCombobox
-                id="nb-sim-source"
-                options={instanceOptions}
-                value={instanceId}
-                allowCustom
-                customLabelPrefix={t("useCustomInstance")}
-                placeholder={t("pickInstance")}
-                emptyText={t("commandEmpty")}
-                onValueChange={(nextId) => {
-                  setInstanceId(nextId);
-                  if (nextId) prefillForInstance(nextId);
-                }}
-              />
-            </Field>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="nb-sim-ckey">{t("simChannelKey")}</FieldLabel>
-                <Input
-                  id="nb-sim-ckey"
-                  className="font-mono text-xs"
-                  value={channelKey}
-                  onChange={(e) => setChannelKey(e.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="nb-sim-cval">{t("simChannelVal")}</FieldLabel>
-                <Input
-                  id="nb-sim-cval"
-                  className="font-mono text-xs"
-                  value={channelValue}
-                  onChange={(e) => setChannelValue(e.target.value)}
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="nb-sim-user">{t("simUser")}</FieldLabel>
-                <Input
-                  id="nb-sim-user"
-                  value={user}
-                  onChange={(e) => setUser(e.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="nb-sim-uid">{t("simUserId")}</FieldLabel>
-                <Input
-                  id="nb-sim-uid"
-                  className="font-mono text-xs"
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
-                />
-              </Field>
-            </div>
-
-            <Field>
-              <FieldLabel htmlFor="nb-sim-text">{t("simText")}</FieldLabel>
-              <Textarea
-                id="nb-sim-text"
-                rows={3}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-            </Field>
-          </FieldGroup>
-
-          <Button
-            type="button"
-            disabled={busy || !instanceId.trim()}
-            onClick={() => void runSimulation()}
+        <Tabs value={stage} onValueChange={setStage} className="min-h-0 flex-1 gap-0">
+          <TabsList variant="line" className="mx-4 my-2 shrink-0">
+            <TabsTrigger value="input">{inputLabel}</TabsTrigger>
+            <TabsTrigger value="result" disabled={!result}>
+              {t("colResult")}
+            </TabsTrigger>
+          </TabsList>
+          <ScrollArea
+            key={stage}
+            className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block"
           >
-            {busy ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <PlayIcon data-icon="inline-start" />
-            )}
-            {busy ? t("simRunning") : t("simRun")}
-          </Button>
+            <TabsContent value="input" className="p-4">
+              <FieldGroup>
+                <FieldSet disabled={busy} className="min-w-0">
+                  {prefillOptions.length > 0 && (
+                    <Field>
+                      <FieldLabel htmlFor="nb-sim-prefill">{t("simPrefill")}</FieldLabel>
+                      <SmartCombobox
+                        id="nb-sim-prefill"
+                        options={prefillOptions}
+                        value={
+                          prefillOptions.some((option) => option.value === selected) ? selected : ""
+                        }
+                        placeholder={t("simPrefillPlaceholder")}
+                        emptyText={t("commandEmpty")}
+                        onValueChange={(sig) => {
+                          const [inst, key, val] = JSON.parse(sig) as [string, string, string];
+                          if (inst) {
+                            setInstanceId(inst);
+                            setChannelKey(key ?? "");
+                            setChannelValue(val ?? "");
+                          }
+                        }}
+                      />
+                    </Field>
+                  )}
 
-          {error && (
+                  <Field>
+                    <FieldLabel htmlFor="nb-sim-source">{t("simSource")}</FieldLabel>
+                    <SmartCombobox
+                      id="nb-sim-source"
+                      options={instanceOptions}
+                      value={instanceId}
+                      allowCustom
+                      customLabelPrefix={t("useCustomInstance")}
+                      placeholder={t("pickInstance")}
+                      emptyText={t("commandEmpty")}
+                      onValueChange={(nextId) => {
+                        setInstanceId(nextId);
+                        if (nextId) prefillForInstance(nextId);
+                      }}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="nb-sim-ckey">{t("simChannelKey")}</FieldLabel>
+                      <Input
+                        id="nb-sim-ckey"
+                        className="font-mono text-xs"
+                        value={channelKey}
+                        onChange={(e) => setChannelKey(e.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="nb-sim-cval">{t("simChannelVal")}</FieldLabel>
+                      <Input
+                        id="nb-sim-cval"
+                        className="font-mono text-xs"
+                        value={channelValue}
+                        onChange={(e) => setChannelValue(e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </FieldSet>
+                <Separator />
+                <FieldSet disabled={busy} className="min-w-0">
+                  <FieldLegend>{lang === "zh" ? "模拟消息" : "Simulated message"}</FieldLegend>
+                  <Field>
+                    <FieldLabel htmlFor="nb-sim-text">{t("simText")}</FieldLabel>
+                    <Textarea
+                      id="nb-sim-text"
+                      rows={3}
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="nb-sim-user">{t("simUser")}</FieldLabel>
+                      <Input id="nb-sim-user" value={user} onChange={(e) => setUser(e.target.value)} />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="nb-sim-uid">{t("simUserId")}</FieldLabel>
+                      <Input
+                        id="nb-sim-uid"
+                        className="font-mono text-xs"
+                        value={userId}
+                        onChange={(e) => setUserId(e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </FieldSet>
+              </FieldGroup>
+            </TabsContent>
+            <TabsContent value="result" className="p-4 [overflow-wrap:anywhere]">
+              {result && <SimulationResults result={result} />}
+            </TabsContent>
+          </ScrollArea>
+        </Tabs>
+        {error && (
+          <div className="max-h-[25dvh] shrink-0 overflow-auto p-4">
             <Alert variant="destructive">
               <AlertCircleIcon />
               <AlertDescription>{error}</AlertDescription>
             </Alert>
+          </div>
+        )}
+        <SheetFooter className="shrink-0 flex-row justify-end border-t pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {stage === "result" ? (
+            <Button variant="outline" onClick={() => setStage("input")}>
+              <ArrowLeftIcon data-icon="inline-start" />
+              {inputLabel}
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              {t("close")}
+            </Button>
           )}
-
-          {result && (
-            <>
-              <Separator />
-              <div className="flex flex-col gap-3">
-                <p className="text-xs text-muted-foreground">
-                  {lang === "zh"
-                    ? `共检查 ${result.total_rules} 条规则，命中 ${result.matched_rules} 条`
-                    : `Checked ${result.total_rules} rules, matched ${result.matched_rules}`}
-                </p>
-
-                {result.results.map((r) => (
-                  <Card key={r.rule_id} size="sm">
-                    <CardHeader className="pb-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {r.matched ? (
-                            <Badge variant="secondary" className="gap-1">
-                              <CheckCircle2Icon
-                                data-icon="inline-start"
-                                className="text-status-healthy"
-                              />
-                              {t("simMatched")}
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="gap-1 text-muted-foreground">
-                              <XCircleIcon data-icon="inline-start" />
-                              {t("simSkipped")}
-                            </Badge>
-                          )}
-                          <CardTitle className="font-mono text-xs">
-                            {r.rule_id}
-                          </CardTitle>
-                          <Badge variant="outline" className="text-[10px]">
-                            {r.type === "connect" ? t("typeConnect") : t("typeForward")}
-                          </Badge>
-                        </div>
-                        <CardDescription className="text-xs">
-                          {t(`reason_${r.reason}`)}
-                        </CardDescription>
-                      </div>
-                    </CardHeader>
-
-                    {r.matched && r.deliveries.length > 0 && (
-                      <CardContent className="flex flex-col gap-2">
-                        <span className="text-xs text-muted-foreground">
-                          {t("simDeliveries")}
-                        </span>
-                        {r.deliveries.map((d, idx) => (
-                          <Item key={idx} variant="muted" size="sm">
-                            <ItemContent className="min-w-0 gap-1.5 text-xs">
-                              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                                <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                                  <span>→</span>
-                                  <PlatformIcon
-                                    platform={d.target_platform}
-                                    className="size-3.5"
-                                  />
-                                  <span>
-                                    {d.target_instance} ({d.target_platform})
-                                  </span>
-                                </span>
-                                <span className="min-w-0 break-all font-mono text-[11px] text-muted-foreground">
-                                  {JSON.stringify(d.target_channel)}
-                                </span>
-                              </div>
-                              {d.blocked_sensitive ? (
-                                <Alert variant="destructive" className="py-2">
-                                  <AlertCircleIcon />
-                                  <AlertTitle className="text-xs">
-                                    {t("simSensitiveWarn")}
-                                  </AlertTitle>
-                                </Alert>
-                              ) : (
-                                <div className="flex flex-col gap-1">
-                                  {d.rich_header && (
-                                    <div className="border-l-2 border-primary pl-2">
-                                      <div className="font-medium">
-                                        {d.rich_header.title}
-                                      </div>
-                                      {d.rich_header.content && (
-                                        <div className="text-muted-foreground">
-                                          {d.rich_header.content}
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                  <p className="whitespace-pre-wrap text-sm">
-                                    {d.formatted_text}
-                                  </p>
-                                </div>
-                              )}
-                            </ItemContent>
-                          </Item>
-                        ))}
-                      </CardContent>
-                    )}
-                  </Card>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        <SheetFooter className="shrink-0 border-t pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            {t("close")}
+          <Button disabled={busy || !instanceId.trim()} onClick={() => void runSimulation()}>
+            {busy ? <Spinner data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
+            {t(busy ? "simRunning" : "simRun")}
           </Button>
         </SheetFooter>
       </SheetContent>

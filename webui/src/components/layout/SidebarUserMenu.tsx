@@ -1,6 +1,9 @@
 import { useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/auth";
 import {
   BookOpenIcon,
+  WallpaperIcon,
   ChevronsUpDownIcon,
   ExternalLinkIcon,
   LanguagesIcon,
@@ -26,21 +29,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
 import { docUrl } from "@/lib/docs-catalog";
 
-export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void }) {
+export function SidebarUserMenu() {
+  const navigate = useNavigate();
   const { lang, setLang, t } = useI18n();
   const { mode, resolvedScheme, setMode } = useTheme();
-  const { user, data, logout } = useAppData();
+  const { user, logout } = useAuth();
+  const { data } = useAppData();
   const { isMobile, state, setOpenMobile } = useSidebar();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pressInnerRef = useRef<HTMLSpanElement>(null);
@@ -90,8 +90,12 @@ export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void
         if (next === "zh" || next === "en") setLang(next);
       }}
     >
-      <DropdownMenuRadioItem className="max-md:min-h-11" value="zh">简体中文</DropdownMenuRadioItem>
-      <DropdownMenuRadioItem className="max-md:min-h-11" value="en">English</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem className="max-md:min-h-11" value="zh">
+        简体中文
+      </DropdownMenuRadioItem>
+      <DropdownMenuRadioItem className="max-md:min-h-11" value="en">
+        English
+      </DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
   );
 
@@ -112,7 +116,8 @@ export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void
               <span
                 ref={pressInnerRef}
                 onAnimationEnd={(event) => {
-                  if (event.animationName === "app-tap-press") event.currentTarget.classList.remove("app-tap-press");
+                  if (event.animationName === "app-tap-press")
+                    event.currentTarget.classList.remove("app-tap-press");
                 }}
                 className="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:gap-0"
               >
@@ -120,7 +125,8 @@ export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void
                 <span className="grid min-w-0 flex-1 text-left text-sm leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0">
                   <span className="truncate font-medium">{displayName}</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {t("account")}{version ? ` · v${version}` : ""}
+                    {t("account")}
+                    {version ? ` · v${version}` : ""}
                   </span>
                 </span>
                 <ChevronsUpDownIcon className="ml-auto transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0" />
@@ -135,7 +141,13 @@ export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void
             onPointerDownOutside={(event) => {
               const { clientX, clientY } = event.detail.originalEvent;
               const rect = triggerRef.current?.getBoundingClientRect();
-              if (rect && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+              if (
+                rect &&
+                clientX >= rect.left &&
+                clientX <= rect.right &&
+                clientY >= rect.top &&
+                clientY <= rect.bottom
+              ) {
                 playTriggerPress();
               }
             }}
@@ -146,15 +158,31 @@ export function NavUser({ onNavigateSettings }: { onNavigateSettings: () => void
                 <span className="grid min-w-0 flex-1 leading-tight">
                   <span className="truncate font-medium text-foreground">{displayName}</span>
                   <span className="truncate text-xs">
-                    {t("account")} · {t("appName")}{version ? ` v${version}` : ""}
+                    {t("account")} · {t("appName")}
+                    {version ? ` v${version}` : ""}
                   </span>
                 </span>
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem className="max-md:min-h-11" onSelect={onNavigateSettings}>
+              <DropdownMenuItem
+                className="max-md:min-h-11"
+                onSelect={() => {
+                  setOpenMobile(false);
+                  navigate("/settings");
+                }}
+              >
                 <SettingsIcon /> {t("navSettings")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="max-md:min-h-11"
+                onSelect={() => {
+                  setOpenMobile(false);
+                  navigate("/login", { state: { preview: true } });
+                }}
+              >
+                <WallpaperIcon /> {t("auth.preview")}
               </DropdownMenuItem>
               {isMobile ? (
                 <>

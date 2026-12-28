@@ -33,18 +33,18 @@ Assets are loaded with relative paths and automatically respect `global.http.roo
 
 ## Highlights
 
-- **Desktop and mobile navigation**: Use `Ctrl+B` / `⌘B` to collapse the sidebar and `Ctrl+K` / `⌘K` for the command palette. On mobile, use the floating dock for frequent destinations and Menu for full navigation and account settings.
-- **Appearance**: Sign-in and console screens share light, dark and system modes. Page transitions stay within the content area; circular theme transitions respect reduced motion preferences.
+- **Navigation**: Press `Ctrl+B` / `⌘B` to collapse the sidebar. Use `Ctrl+K` / `⌘K` to open the command sheet and find a page, rule ID or driver instance, run the simulator or reload configuration. Select the connection indicator for service status. On mobile, tap or hold and slide across the dock; Menu opens all destinations.
+- **Appearance and sign-in wallpapers**: Change language and theme in the top bar. In Settings → Appearance, select the template wallpaper, bridge illustration, local images (up to 2 MB each) or HTTPS images, then set blur and rotation. Save and choose Preview sign-in page in the user menu without signing out. Preferences stay in this browser. Images are not uploaded to NextBridge; the browser requests external URLs directly.
 - **Searchable pickers**: Rule and driver editors, the simulator and log filters use floating menus so searching does not resize the sheet.
 - **Built-in Contextual Configuration Help**: Includes bilingual setup notes, channel field guides, and field descriptions for all 17 platform drivers, plus rule template variables and global config cheat sheets with direct links to [NextBridge Documentation](https://nextbridge.siiway.org/).
 
 ## Screens
 
-- **Overview**: Displays build version/commit, live SSE status, and uptime alongside 4 rich KPI cards with progress bars and breakdowns (drivers & plugins health, message throughput & fan-out ratio, delivery reliability & log alerts, routing & storage stats), an interactive topology graph with live message pulses (with a pause/resume toggle), a driver health table with per-instance traffic, a platform traffic chart with send-issue badges, a system/database/plugin status panel, active routing rules ranked by hits, and a live activity and recent log snapshot.
-- **Rules**: Filterable list of two-way (`connect`) and one-way (`forward`) rules with hit counts, a wide Sheet editor featuring Visual Form and JSON Source tabs, a template variable picker, live chat preview, and a Dry-Run Routing Simulator that never sends real messages.
-- **Drivers & Plugins**: Monitor health, restart or reload drivers, toggle general plugins (with confirmation on dependency conflicts), and add, edit, or delete driver instance configs across 17+ platforms using a searchable platform Combobox (leaving a secret as `***` preserves the existing value).
-- **Activity**: Real-time SSE redacted log stream with level and module Combobox filters, an audit log table, and searchable cross-platform user bindings (`/nb bind`) with one-click unbind.
-- **Settings**: Organized into Appearance (System / Light / Dark, topology pulses, Simplified Chinese / English), Quick settings (the 6 hot-reloadable global options with detailed popovers), and Full config (validation, automatic `.bak` backups, restart-required notices, and a collapsible configuration reference accordion).
+- **Overview**: Throughput, delivery reliability, healthy drivers and routing metrics appear above the topology and platform traffic chart. Select a node to filter drivers or a link or rule name to edit its rule. Tabs below show drivers, rules, live activity and system details.
+- **Rules**: Filter by direction, instance and keywords. Select a rule ID for details or use its row menu to edit channels, filters and message templates in separate sections or switch to source mode. The simulator shows matches and delivery previews without sending messages.
+- **Drivers & Plugins**: Filter by platform, source and status. Inspect details, restart or reload drivers and enable or disable plugins. The driver editor generates fields for the selected platform. Blank or masked (`***`) secret fields retain their previous values.
+- **Activity**: View, pause or copy SSE logs, search audit entries by event and outcome, compare changes in the details panel, and inspect or remove account bindings created via `/nb bind`.
+- **Settings**: Edit six hot-reloadable options. Only explicitly selecting Full config requests the raw file, including secrets. Edit alongside the configuration reference, validate changes, check for conflicts and save with a `.bak` backup and restart notices.
 
 ## Developing the Frontend
 

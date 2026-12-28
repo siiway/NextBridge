@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { LayoutGridIcon, XIcon } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
-import { NavigationGroups, pinnedItems, type NavigationProps } from "@/components/navigation";
-import { NavUser } from "@/components/nav-user";
+import { NavigationGroups } from "./NavigationGroups";
+import { SidebarRepoLink } from "./SidebarRepoLink";
+import { pinnedItems, type NavigateTarget } from "@/lib/navigation";
+import { SidebarUserMenu } from "./SidebarUserMenu";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -20,6 +22,11 @@ import { cn } from "@/lib/utils";
 
 const WIDE_MOBILE = "(min-width: 390px)";
 const compactItems = pinnedItems.slice(0, 3);
+
+interface NavigationProps {
+  activeNav: NavTarget;
+  onNavigateTarget: NavigateTarget;
+}
 
 interface RectBox {
   left: number;
@@ -419,11 +426,12 @@ function MobileDock({ activeNav, onNavigateTarget }: NavigationProps) {
         </SheetHeader>
         <SidebarSeparator className="mx-0" />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-          <NavigationGroups activeNav={activeNav} onNavigateTarget={go} />
+          <NavigationGroups activeNav={activeNav} />
+          <SidebarRepoLink onNavigate={() => setMenuOpen(false)} />
         </div>
         <SidebarSeparator className="mx-0" />
         <div className="p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-          <NavUser onNavigateSettings={() => go("settings")} />
+          <SidebarUserMenu />
         </div>
       </SheetContent>
     </Sheet>

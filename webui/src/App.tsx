@@ -1,25 +1,37 @@
 import * as React from "react";
-import { TopLoadingBar } from "@/components/layout/TopLoadingBar";
-import { toHash } from "@/components/navigation";
-import { AppShell } from "@/components/app-shell";
-import { BrandLogo } from "@/components/brand-logo";
-import { CommandPalette } from "@/components/command-palette";
-import { LoginView } from "@/components/login-view";
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { Spinner } from "@/components/ui/spinner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { AppDataProvider, useAppData } from "@/context/app-data-context";
-import { I18nProvider, useI18n } from "@/context/i18n-context";
-import { ThemeProvider, useTheme } from "@/context/theme-context";
-import type { ActivityTab, NavTarget, RouteId, RuntimeTab } from "@/lib/types";
 import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AppDataProvider } from "@/context/app-data-context";
+import { AppSettingsProvider } from "@/context/app-settings";
+import { AuthProvider, useAuth } from "@/context/auth";
+import { I18nProvider, useI18n } from "@/context/i18n-context";
+import { ThemeProvider } from "@/context/theme-context";
+import { LoginPage } from "@/pages/Login";
+import { TopLoadingBar } from "@/components/layout/TopLoadingBar";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/layout/AppSidebar";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { TopBar } from "@/components/layout/TopBar";
+import {
+  pathFor,
+  pinnedItems,
+  targetFor,
+  type EditorIntent,
+  type NavigateTarget,
+} from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 
 function PageLoadError() {
   const { t } = useI18n();
   return (
     <div role="alert" className="flex flex-col items-center gap-3 py-12">
       {t("pageLoadFailed")}
-      <Button variant="outline" onClick={() => window.location.reload()}>{t("refresh")}</Button>
+      <Button variant="outline" onClick={() => window.location.reload()}>
+        {t("refresh")}
+      </Button>
     </div>
   );
 }
@@ -40,285 +52,158 @@ const RulesView = lazyView(async () => (await import("@/views/rules-view")).Rule
 const RuntimeView = lazyView(async () => (await import("@/views/runtime-view")).RuntimeView);
 const SettingsView = lazyView(async () => (await import("@/views/settings-view")).SettingsView);
 
-interface ParsedLocation {
-  route: RouteId;
-  runtimeTab: RuntimeTab;
-  activityTab: ActivityTab;
-}
-
-function parseHashLocation(): ParsedLocation {
-  const raw = window.location.hash.replace(/^#\/?/, "").trim();
-  const [head, sub] = raw.split("/");
-  if (head === "rules") {
-    return { route: "rules", runtimeTab: "drivers", activityTab: "logs" };
-  }
-  if (head === "runtime") {
-    return {
-      route: "runtime",
-      runtimeTab: sub === "plugins" ? "plugins" : "drivers",
-      activityTab: "logs",
-    };
-  }
-  if (head === "activity") {
-    const activityTab: ActivityTab =
-      sub === "audit" ? "audit" : sub === "bindings" ? "bindings" : "logs";
-    return { route: "activity", runtimeTab: "drivers", activityTab };
-  }
-  if (head === "settings") {
-    return { route: "settings", runtimeTab: "drivers", activityTab: "logs" };
-  }
-  return { route: "overview", runtimeTab: "drivers", activityTab: "logs" };
-}
-
-function getActiveNav(
-  route: RouteId,
-  runtimeTab: RuntimeTab,
-  activityTab: ActivityTab,
-): NavTarget {
-  if (route === "runtime") return runtimeTab === "plugins" ? "runtime:plugins" : "runtime:drivers";
-  if (route === "activity") {
-    if (activityTab === "audit") return "activity:audit";
-    if (activityTab === "bindings") return "activity:bindings";
-    return "activity:logs";
-  }
-  return route;
-}
-
-function ConsoleApp() {
-  const { authState } = useAppData();
-  const { resolvedScheme } = useTheme();
-  const initial = React.useMemo(parseHashLocation, []);
-  const [route, setRoute] = React.useState<RouteId>(initial.route);
-  const [runtimeTab, setRuntimeTab] = React.useState<RuntimeTab>(initial.runtimeTab);
-  const [activityTab, setActivityTab] = React.useState<ActivityTab>(initial.activityTab);
-  const [commandOpen, setCommandOpen] = React.useState(false);
-
-  const [focusRuleId, setFocusRuleId] = React.useState("");
-  const [triggerNewRule, setTriggerNewRule] = React.useState(false);
-  const [triggerOpenSim, setTriggerOpenSim] = React.useState(false);
-  const [focusDriverId, setFocusDriverId] = React.useState("");
-  const [triggerAddDriver, setTriggerAddDriver] = React.useState(false);
-
-  const activeNav = getActiveNav(route, runtimeTab, activityTab);
-  const activeNavRef = React.useRef<NavTarget>(activeNav);
-  activeNavRef.current = activeNav;
-  const routeRef = React.useRef<RouteId>(route);
-  routeRef.current = route;
-  const pageContainerRef = React.useRef<HTMLDivElement | null>(null);
-
-  const runPageTransition = React.useCallback(
-    (update: () => void, { routeChanged }: { routeChanged: boolean }) => {
-      update();
-      if (routeChanged) {
-        window.scrollTo({ top: 0, behavior: "instant" });
-        requestAnimationFrame(() => pageContainerRef.current?.focus({ preventScroll: true }));
-      }
+function ConsoleLayout() {
+  const { t } = useI18n();
+  const { pathname, state } = useLocation();
+  const navigate = useNavigate();
+  const activeNav = targetFor(pathname);
+  const intent = state as EditorIntent | null;
+  const go = React.useCallback<NavigateTarget>(
+    (target, action) => {
+      const path = pathFor(target);
+      if (path !== pathname || action)
+        navigate(path, { state: action ?? null, replace: pathname === path });
     },
-    [],
+    [navigate, pathname],
   );
+  const clearIntent = React.useCallback(() => {
+    if (state) navigate(pathname, { replace: true, state: null });
+  }, [navigate, pathname, state]);
 
-  React.useEffect(() => {
-    const onHash = () => {
-      const parsed = parseHashLocation();
-      const nextNav = getActiveNav(parsed.route, parsed.runtimeTab, parsed.activityTab);
-      if (nextNav === activeNavRef.current) return;
-      const routeChanged = parsed.route !== routeRef.current;
-      activeNavRef.current = nextNav;
-      routeRef.current = parsed.route;
-      runPageTransition(
-        () => {
-          setRoute(parsed.route);
-          if (parsed.route === "runtime") setRuntimeTab(parsed.runtimeTab);
-          if (parsed.route === "activity") setActivityTab(parsed.activityTab);
-        },
-        { routeChanged },
-      );
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [runPageTransition]);
+  const page = React.useRef<HTMLDivElement>(null);
+  const index = pinnedItems.findIndex((item) => item.id === activeNav);
+  const previous = React.useRef(index);
+  const [animation, setAnimation] = React.useState("app-page-enter");
+  React.useLayoutEffect(() => {
+    const prev = previous.current;
+    previous.current = index;
+    setAnimation(
+      prev === index || prev < 0 || index < 0
+        ? "app-page-enter"
+        : index > prev
+          ? "app-page-slide-from-right"
+          : "app-page-slide-from-left",
+    );
+    window.scrollTo({ top: 0, behavior: "instant" });
+    page.current?.focus({ preventScroll: true });
+  }, [pathname, index]);
 
-  const navigateTarget = React.useCallback(
-    (target: NavTarget) => {
-      if (target === activeNavRef.current) return;
-      const nextRoute: RouteId = target.startsWith("runtime:")
-        ? "runtime"
-        : target.startsWith("activity:")
-          ? "activity"
-          : (target as RouteId);
-      const routeChanged = nextRoute !== routeRef.current;
-      activeNavRef.current = target;
-      routeRef.current = nextRoute;
-
-      runPageTransition(
-        () => {
-          switch (target) {
-            case "overview":
-              setRoute("overview");
-              break;
-            case "rules":
-              setRoute("rules");
-              break;
-            case "runtime:drivers":
-              setRoute("runtime");
-              setRuntimeTab("drivers");
-              break;
-            case "runtime:plugins":
-              setRoute("runtime");
-              setRuntimeTab("plugins");
-              break;
-            case "activity:logs":
-              setRoute("activity");
-              setActivityTab("logs");
-              break;
-            case "activity:audit":
-              setRoute("activity");
-              setActivityTab("audit");
-              break;
-            case "activity:bindings":
-              setRoute("activity");
-              setActivityTab("bindings");
-              break;
-            case "settings":
-              setRoute("settings");
-              break;
-          }
-        },
-        { routeChanged },
-      );
-      window.location.hash = toHash(target);
-    },
-    [runPageTransition],
-  );
-
-  const handleRuntimeTabChange = React.useCallback(
-    (next: RuntimeTab) => {
-      const target: NavTarget = next === "plugins" ? "runtime:plugins" : "runtime:drivers";
-      if (target === activeNavRef.current) return;
-      activeNavRef.current = target;
-      runPageTransition(() => setRuntimeTab(next), { routeChanged: false });
-      window.location.hash = next === "plugins" ? "#/runtime/plugins" : "#/runtime/drivers";
-    },
-    [runPageTransition],
-  );
-
-  const handleActivityTabChange = React.useCallback(
-    (next: ActivityTab) => {
-      const target: NavTarget =
-        next === "audit"
-          ? "activity:audit"
-          : next === "bindings"
-            ? "activity:bindings"
-            : "activity:logs";
-      if (target === activeNavRef.current) return;
-      activeNavRef.current = target;
-      runPageTransition(() => setActivityTab(next), { routeChanged: false });
-      window.location.hash = `#/activity/${next}`;
-    },
-    [runPageTransition],
-  );
-
-  const clearRuleTriggers = React.useCallback(() => {
-    setFocusRuleId("");
-    setTriggerNewRule(false);
-    setTriggerOpenSim(false);
-  }, []);
-
-  const clearDriverTriggers = React.useCallback(() => {
-    setFocusDriverId("");
-    setTriggerAddDriver(false);
-  }, []);
-
-  const openSimulator = React.useCallback(() => {
-    setTriggerOpenSim(true);
-    navigateTarget("rules");
-  }, [navigateTarget]);
+  if (pathname !== pathFor(activeNav)) return <Navigate to="/overview" replace />;
+  const runtimeTab = activeNav === "runtime:plugins" ? "plugins" : "drivers";
+  const activityTab =
+    activeNav === "activity:bindings" ? "bindings" : activeNav === "activity:audit" ? "audit" : "logs";
+  const routeKey = activeNav.split(":")[0];
 
   return (
-    <TooltipProvider>
-      <TopLoadingBar route={activeNav} />
-      {authState === "checking" ? (
-        <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-background">
-          <BrandLogo className="size-10" />
-          <Spinner className="size-5 text-muted-foreground" />
-        </div>
-      ) : authState === "anon" ? (
-        <LoginView />
-      ) : (
-        <>
-          <AppShell
-            activeNav={activeNav}
-            onNavigateTarget={navigateTarget}
-            onOpenCommand={() => setCommandOpen(true)}
-            onOpenSimulator={openSimulator}
-            pageRef={pageContainerRef}
-            pageTransitionKey={route}
+    <SidebarProvider defaultOpen={!document.cookie.split("; ").includes("sidebar_state=false")}>
+      <AppSidebar activeNav={activeNav} />
+      <SidebarInset className="min-w-0">
+        <TopBar activeNav={activeNav} go={go} />
+        <div className="grid min-w-0 flex-1 grid-cols-1">
+          <div
+            ref={page}
+            data-page-focus=""
+            tabIndex={-1}
+            className="relative z-0 col-start-1 row-start-1 flex min-w-0 flex-col overflow-x-clip p-4 pb-[calc(7.25rem+env(safe-area-inset-bottom))] outline-none md:p-6"
           >
-            {route === "overview" && (
-              <OverviewView
-                onOpenRule={(ruleId) => {
-                  setFocusRuleId(ruleId);
-                  navigateTarget("rules");
-                }}
-                onOpenDriver={(instId) => {
-                  setFocusDriverId(instId);
-                  navigateTarget("runtime:drivers");
-                }}
-                onNavigateTarget={navigateTarget}
-              />
-            )}
-            {route === "rules" && (
-              <RulesView
-                focusRuleId={focusRuleId}
-                initialNewRule={triggerNewRule}
-                initialOpenSim={triggerOpenSim}
-                onClearTriggers={clearRuleTriggers}
-              />
-            )}
-            {route === "runtime" && (
-              <RuntimeView
-                focusDriverId={focusDriverId}
-                initialAddDriver={triggerAddDriver}
-                onClearTriggers={clearDriverTriggers}
-                activeTab={runtimeTab}
-                onTabChange={handleRuntimeTabChange}
-              />
-            )}
-            {route === "activity" && (
-              <ActivityView
-                activeTab={activityTab}
-                onTabChange={handleActivityTabChange}
-              />
-            )}
-            {route === "settings" && <SettingsView />}
-          </AppShell>
+            <React.Suspense fallback={<Spinner className="m-auto" aria-label={t("loading")} />}>
+              <div key={routeKey} className={cn(animation, "flex min-w-0 flex-1 flex-col")}>
+                <Routes>
+                  <Route
+                    path="/overview"
+                    element={
+                      <OverviewView
+                        onNavigateTarget={go}
+                        onOpenRule={(id) => go("rules", { editor: "rule", id })}
+                        onOpenDriver={(id) => go("runtime:drivers", { editor: "driver", id })}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/rules"
+                    element={
+                      <RulesView
+                        focusRuleId={intent?.editor === "rule" ? (intent.id ?? "") : ""}
+                        initialNewRule={intent?.editor === "rule" && !intent.id}
+                        initialOpenSim={intent?.editor === "simulate"}
+                        onClearTriggers={clearIntent}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/runtime/:tab"
+                    element={
+                      <RuntimeView
+                        activeTab={runtimeTab}
+                        onTabChange={(tab) => go(`runtime:${tab}`)}
+                        focusDriverId={intent?.editor === "driver" ? (intent.id ?? "") : ""}
+                        initialAddDriver={intent?.editor === "driver" && !intent.id}
+                        onClearTriggers={clearIntent}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/activity/:tab"
+                    element={
+                      <ActivityView
+                        activeTab={activityTab}
+                        onTabChange={(tab) => go(`activity:${tab}`)}
+                      />
+                    }
+                  />
+                  <Route path="/settings" element={<SettingsView />} />
+                </Routes>
+              </div>
+            </React.Suspense>
+          </div>
+          <PageToasterViewport />
+        </div>
+      </SidebarInset>
+      <MobileBottomNav activeNav={activeNav} onNavigateTarget={go} />
+    </SidebarProvider>
+  );
+}
 
-          <CommandPalette
-            open={commandOpen}
-            onOpenChange={setCommandOpen}
-            onNavigateTarget={navigateTarget}
-            onOpenRule={(ruleId) => {
-              setFocusRuleId(ruleId);
-              navigateTarget("rules");
-            }}
-            onNewRule={() => {
-              setTriggerNewRule(true);
-              navigateTarget("rules");
-            }}
-            onOpenSimulator={openSimulator}
-            onOpenDriver={(instId) => {
-              setFocusDriverId(instId);
-              navigateTarget("runtime:drivers");
-            }}
-            onAddDriver={() => {
-              setTriggerAddDriver(true);
-              navigateTarget("runtime:drivers");
-            }}
-          />
-        </>
+function PageToasterViewport() {
+  return (
+    <div className="pointer-events-none sticky top-14 z-60 col-start-1 row-start-1 h-[calc(100svh-3.5rem)] max-h-full w-full p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-4">
+      <div data-page-toaster="" className="relative size-full">
+        <Toaster position="top-right" closeButton richColors offset={0} mobileOffset={0} />
+      </div>
+    </div>
+  );
+}
+
+function SessionRoutes() {
+  const { user, checking } = useAuth();
+  const { t } = useI18n();
+  const { pathname, state } = useLocation();
+  const navigate = useNavigate();
+  if (checking)
+    return (
+      <div className="grid min-h-svh place-items-center">
+        <Spinner aria-label={t("loading")} />
+      </div>
+    );
+  if (!user) return <LoginPage />;
+  return (
+    <AppDataProvider>
+      {pathname === "/login" && state?.preview ? (
+        <LoginPage onBack={() => navigate(-1)} />
+      ) : (
+        <ConsoleLayout />
       )}
-      <Toaster theme={resolvedScheme} position="top-right" offset={72} mobileOffset={16} />
-    </TooltipProvider>
+    </AppDataProvider>
+  );
+}
+
+function RouterShell() {
+  const { pathname } = useLocation();
+  return (
+    <>
+      <TopLoadingBar route={pathname} />
+      <SessionRoutes />
+    </>
   );
 }
 
@@ -326,12 +211,16 @@ export function App() {
   return (
     <ThemeProvider>
       <I18nProvider>
-        <AppDataProvider>
-          <ConsoleApp />
-        </AppDataProvider>
+        <AppSettingsProvider>
+          <AuthProvider>
+            <TooltipProvider>
+              <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <RouterShell />
+              </HashRouter>
+            </TooltipProvider>
+          </AuthProvider>
+        </AppSettingsProvider>
       </I18nProvider>
     </ThemeProvider>
   );
 }
-
-export default App;

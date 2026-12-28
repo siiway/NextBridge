@@ -4,11 +4,13 @@ import type { Lang } from "@/lib/types";
 
 const STORAGE_KEY = "nb-lang";
 
+export type TranslateFn = (key: string, values?: Record<string, string | number>) => string;
+
 interface I18nContextValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
   toggleLang: () => void;
-  t: (key: string) => string;
+  t: TranslateFn;
 }
 
 const I18nContext = React.createContext<I18nContextValue | null>(null);
@@ -44,12 +46,15 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     setLang(lang === "zh" ? "en" : "zh");
   }, [lang, setLang]);
 
-  const t = React.useCallback((key: string) => translate(lang, key), [lang]);
-
-  const value = React.useMemo(
-    () => ({ lang, setLang, toggleLang, t }),
-    [lang, setLang, toggleLang, t],
+  const t = React.useCallback<TranslateFn>(
+    (key, values) => {
+      const text = translate(lang, key);
+      return values ? text.replace(/{{(\w+)}}/g, (match, name) => String(values[name] ?? match)) : text;
+    },
+    [lang],
   );
+
+  const value = React.useMemo(() => ({ lang, setLang, toggleLang, t }), [lang, setLang, toggleLang, t]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

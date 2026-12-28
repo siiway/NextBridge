@@ -1,15 +1,3 @@
-import type { MouseEvent } from "react";
-import {
-  ArrowLeftRightIcon,
-  CpuIcon,
-  HistoryIcon,
-  LayoutDashboardIcon,
-  Link2Icon,
-  PuzzleIcon,
-  SettingsIcon,
-  TerminalIcon,
-  type LucideIcon,
-} from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -24,71 +12,18 @@ import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import type { NavTarget } from "@/lib/types";
 
-export interface NavigationProps {
-  activeNav: NavTarget;
-  onNavigateTarget: (target: NavTarget) => void;
-}
+import { NavLink } from "react-router-dom";
+import { NAV_GROUPS, pathFor } from "@/lib/navigation";
 
-interface NavItem {
-  id: NavTarget;
-  labelKey: string;
-  icon: LucideIcon;
-  mobilePin?: boolean;
-}
-
-const groups: { labelKey: string; items: NavItem[] }[] = [
-  {
-    labelKey: "groupWorkspace",
-    items: [
-      { id: "overview", labelKey: "navOverview", icon: LayoutDashboardIcon, mobilePin: true },
-      { id: "rules", labelKey: "navRules", icon: ArrowLeftRightIcon, mobilePin: true },
-    ],
-  },
-  {
-    labelKey: "groupRuntime",
-    items: [
-      { id: "runtime:drivers", labelKey: "tabDrivers", icon: CpuIcon, mobilePin: true },
-      { id: "runtime:plugins", labelKey: "tabPlugins", icon: PuzzleIcon },
-    ],
-  },
-  {
-    labelKey: "groupTelemetry",
-    items: [
-      { id: "activity:logs", labelKey: "tabLogs", icon: TerminalIcon, mobilePin: true },
-      { id: "activity:audit", labelKey: "tabAudit", icon: HistoryIcon },
-      { id: "activity:bindings", labelKey: "tabBindings", icon: Link2Icon },
-    ],
-  },
-  {
-    labelKey: "groupSystem",
-    items: [{ id: "settings", labelKey: "navSettings", icon: SettingsIcon }],
-  },
-];
-
-export const pinnedItems = groups.flatMap((group) => group.items).filter((item) => item.mobilePin);
-
-export function toHash(target: NavTarget): string {
-  return `#/${target.replace(":", "/")}`;
-}
-
-// Keep native copy-link, middle-click and open-in-new-tab behavior.
-export function handleNavClick(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
-  event.preventDefault();
-  navigate();
-}
-
-export function NavigationGroups({ activeNav, onNavigateTarget }: NavigationProps) {
+export function NavigationGroups({ activeNav }: { activeNav: NavTarget }) {
   const { t } = useI18n();
   const { data, streamState } = useAppData();
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const counts = data.summary?.counts;
-  const healthy = counts?.drivers_healthy ??
-    Object.values(data.drivers).filter((d) => d.health === "healthy").length;
-  const enabled = counts?.plugins_enabled ??
-    Object.values(data.plugins).filter((p) => p.state === "ENABLED").length;
+  const healthy =
+    counts?.drivers_healthy ?? Object.values(data.drivers).filter((d) => d.health === "healthy").length;
+  const enabled =
+    counts?.plugins_enabled ?? Object.values(data.plugins).filter((p) => p.state === "ENABLED").length;
   const badges: Partial<Record<NavTarget, string>> = {
     rules: String(counts?.rules ?? data.rules.length),
     "runtime:drivers": `${healthy}/${Object.keys(data.drivers).length}`,
@@ -97,7 +32,7 @@ export function NavigationGroups({ activeNav, onNavigateTarget }: NavigationProp
 
   return (
     <nav aria-label={t(isMobile ? "dockMenu" : "navLabel")}>
-      {groups.map((group) => (
+      {NAV_GROUPS.map((group) => (
         <SidebarGroup key={group.labelKey}>
           <SidebarGroupLabel>{t(group.labelKey)}</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -118,20 +53,23 @@ export function NavigationGroups({ activeNav, onNavigateTarget }: NavigationProp
                       size={isMobile ? "lg" : "default"}
                       className="transition-colors duration-150"
                     >
-                      <a
-                        href={toHash(id)}
+                      <NavLink
+                        to={pathFor(id)}
                         aria-current={active ? "page" : undefined}
                         aria-label={title}
-                        onClick={(event) => handleNavClick(event, () => onNavigateTarget(id))}
+                        onClick={() => setOpenMobile(false)}
                       >
                         <Icon aria-hidden="true" />
                         <span className="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0">
                           {label}
                         </span>
-                      </a>
+                      </NavLink>
                     </SidebarMenuButton>
                     {detail && (
-                      <SidebarMenuBadge aria-hidden="true" className="text-muted-foreground tabular-nums">
+                      <SidebarMenuBadge
+                        aria-hidden="true"
+                        className="text-muted-foreground tabular-nums"
+                      >
                         {live ? <span className="size-2 rounded-full bg-status-healthy" /> : badge}
                       </SidebarMenuBadge>
                     )}
