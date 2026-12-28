@@ -35,6 +35,15 @@ docs/
 *.md
 !README.md
 
+# WebUI sources and lockfile are needed by the build stage.
+services/webui_assets/
+**/node_modules/
+webui/.vite/
+webui/*.tsbuildinfo
+webui/.env*
+webui/vite.config.*.timestamp-*
+webui/dist/
+
 # Tests
 tests/
 *_test.py
@@ -48,6 +57,7 @@ data/
 # Lock files
 # 注意: uv.lock 需保留, 供 `uv sync --frozen` 使用
 pnpm-lock.yaml
+!webui/pnpm-lock.yaml
 
 # Other
 .env

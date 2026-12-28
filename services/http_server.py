@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import loguru
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 
 import services.logger as log
 from services.admin_api import build_admin_app
@@ -16,6 +18,7 @@ if TYPE_CHECKING:
     from plugins.manager import PluginManager
     from services.bridge import Bridge
     from services.driver_manager import DriverManager
+    from services.event_bus import EventBus
     from services.metrics import MetricsCollector
     from services.reload import ReloadEngine
 
@@ -92,10 +95,15 @@ class HttpServerManager:
         self._plugin_manager: PluginManager | None = None
         self._reload_engine: ReloadEngine | None = None
         self._metrics: MetricsCollector | None = None
+        self._event_bus: EventBus | None = None
         self._bridge: Bridge | None = None
         self._admin_enabled: bool = False
         self._admin_user: str = ""
         self._admin_password: str = ""
+        self._webui_enabled: bool = True
+        self._commit_hash: str | None = None
+        self._is_dev: bool = False
+        self._started_at: float = time.time()
 
     @staticmethod
     def _normalize_path(path: str) -> str:
@@ -158,15 +166,30 @@ class HttpServerManager:
     def set_metrics(self, metrics: MetricsCollector) -> None:
         self._metrics = metrics
 
+    def set_event_bus(self, event_bus: EventBus) -> None:
+        self._event_bus = event_bus
+
+    def set_build_info(
+        self, commit_hash: str | None = None, is_dev: bool = False
+    ) -> None:
+        self._commit_hash = commit_hash
+        self._is_dev = is_dev
+
     def set_bridge(self, bridge: Bridge) -> None:
         self._bridge = bridge
 
     def configure_admin(
-        self, *, enabled: bool, user: str = "", password: str = ""
+        self,
+        *,
+        enabled: bool,
+        user: str = "",
+        password: str = "",
+        webui: bool = True,
     ) -> None:
         self._admin_enabled = enabled
         self._admin_user = user
         self._admin_password = password
+        self._webui_enabled = webui
 
     def has_mounts(self) -> bool:
         return bool(self._mounts)
@@ -194,11 +217,33 @@ class HttpServerManager:
                 plugin_manager=self._plugin_manager,
                 reload_engine=self._reload_engine,
                 metrics=self._metrics,
+                event_bus=self._event_bus,
                 admin_enabled=self._admin_enabled,
                 admin_user=self._admin_user,
                 admin_password=self._admin_password,
+                webui_enabled=self._webui_enabled,
+                started_at=self._started_at,
+                commit_hash=self._commit_hash,
+                is_dev=self._is_dev,
             )
             self._root_app.mount("/_nextbridge", admin_app)
+
+        if (
+            self._admin_enabled
+            and self._webui_enabled
+            and "/" not in self._mounted_paths
+            and not any(
+                getattr(r, "path", None) == "/"
+                for r in getattr(self._root_app.router, "routes", [])
+            )
+        ):
+            root_prefix = self.root_path.rstrip("/") if self.root_path != "/" else ""
+
+            @self._root_app.get("/", include_in_schema=False)
+            async def _root_redirect() -> RedirectResponse:
+                return RedirectResponse(
+                    url=f"{root_prefix}/_nextbridge/ui/", status_code=307
+                )
 
         host = f"[{self.host}]" if ":" in self.host else self.host
         root_path = self.root_path if not self.root_path == "/" else ""

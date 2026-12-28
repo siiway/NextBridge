@@ -188,6 +188,9 @@ class AdminApiConfig(BaseModel):
 
     Must be non-empty when ``enable`` is true."""
 
+    webui: CoercedBool = True
+    """Serve the built-in shadcn/ui WebUI at ``/_nextbridge/ui/`` when ``enable`` is true."""
+
 
 class ExternalDriverConfig(BaseModel):
     """Configuration for an external driver loaded from a pip package or file.

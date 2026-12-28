@@ -443,14 +443,19 @@ async def main():
     if not config_ok:
         return
 
+    auto_start_http = validated_global.http.enable == "true" or (
+        validated_global.http.enable == "unset" and plugin_cfg.admin.enable
+    )
     http_server = HttpServerManager(
         host=validated_global.http.host,
         port=validated_global.http.port,
         root_path=validated_global.http.root_path,
         log_level=validated_global.http.log_level,
-        start_without_mounts=validated_global.http.enable == "true",
+        start_without_mounts=auto_start_http,
         version=version,
     )
+    http_server.set_event_bus(event_bus)
+    http_server.set_build_info(commit_hash=commit_hash, is_dev=is_dev)
 
     # ------------------------------------------------------------------
     # Create driver context and manager
@@ -491,12 +496,19 @@ async def main():
             logger.info(f"Registered driver: {platform}/{inst_id}")
 
     has_drivers = bool(driver_manager.drivers)
-    if not has_drivers and validated_global.http.enable != "true":
+    if (
+        not has_drivers
+        and validated_global.http.enable != "true"
+        and not (plugin_cfg.admin.enable and validated_global.http.enable != "false")
+    ):
         logger.error("No drivers configured — nothing to do, exiting.")
         return
-    if not has_drivers and validated_global.http.enable == "true":
+    if not has_drivers and (
+        validated_global.http.enable == "true"
+        or (plugin_cfg.admin.enable and validated_global.http.enable != "false")
+    ):
         logger.warning(
-            "No drivers configured — starting HTTP server due to http.enable=true"
+            "No drivers configured — starting HTTP server for Admin API / WebUI"
         )
 
     # Start health monitoring
@@ -583,9 +595,28 @@ async def main():
                 )
                 return
             http_server.configure_admin(
-                enabled=True, user=admin_cfg.user, password=admin_cfg.password
+                enabled=True,
+                user=admin_cfg.user,
+                password=admin_cfg.password,
+                webui=bool(admin_cfg.webui),
             )
             logger.info("Admin API enabled at /_nextbridge/*")
+            if admin_cfg.webui:
+                display_host = (
+                    "127.0.0.1"
+                    if validated_global.http.host in ("0.0.0.0", "::")
+                    else validated_global.http.host
+                )
+                if ":" in display_host and not display_host.startswith("["):
+                    display_host = f"[{display_host}]"
+                rp = (
+                    validated_global.http.root_path.rstrip("/")
+                    if validated_global.http.root_path != "/"
+                    else ""
+                )
+                logger.info(
+                    f"WebUI enabled at http://{display_host}:{validated_global.http.port}{rp}/_nextbridge/ui/"
+                )
         else:
             http_server.configure_admin(enabled=False)
             logger.info("Admin API disabled; only /_nextbridge/health is exposed")
