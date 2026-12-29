@@ -7,10 +7,9 @@ import { cn } from "@/lib/utils";
 import type { AuthWallpapersConfig } from "@/types";
 
 const LTR_BLUR_LAYERS = [
-  { factor: 0.18, mask: "linear-gradient(to right, transparent 4%, black 28%)" },
-  { factor: 0.44, mask: "linear-gradient(to right, transparent 16%, black 42%)" },
-  { factor: 0.74, mask: "linear-gradient(to right, transparent 28%, black 54%)" },
-  { factor: 1.0, mask: "linear-gradient(to right, transparent 40%, black 66%)" },
+  { factor: 0.2, mask: "linear-gradient(to right, transparent 38%, black 58%)" },
+  { factor: 0.6, mask: "linear-gradient(to right, transparent 49%, black 70%)" },
+  { factor: 1, mask: "linear-gradient(to right, transparent 58%, black 82%)" },
 ] as const;
 
 const RADIAL_BLUR_LAYERS = [
@@ -80,7 +79,7 @@ export function WallpaperBackdrop({
   const rotationEnabled = config?.rotationEnabled ?? true;
   const intervalSeconds = Math.max(3, Math.min(300, config?.intervalSeconds ?? 8));
   const order = config?.order ?? "sequential";
-  const blurStrength = Math.max(0, Math.min(48, config?.blurStrength ?? 24));
+  const blurStrength = Math.max(0, Math.min(48, config?.blurStrength ?? 14));
 
   const [internalIndex, setInternalIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -142,9 +141,10 @@ export function WallpaperBackdrop({
         const src = failedIds[item.id] ? DEFAULT_WALLPAPER_ITEM.url : item.url;
         return (
           <div
-            key={`${item.id}-${idx}`}
+            key={`${item.id}-${idx}-${item.asset ?? ""}`}
             className={cn(
               "pointer-events-none absolute inset-0 overflow-hidden transition-[opacity,transform] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity",
+              src === DEFAULT_WALLPAPER_ITEM.url && blurMode === "responsive" && "lg:right-[36%]",
               isActive ? "scale-[1.06] opacity-100" : "scale-[1.09] opacity-0",
             )}
           >

@@ -64,6 +64,11 @@ Common status codes: `400` validation error, `401` authentication failure, `403`
 | `GET` | `/_nextbridge/bindings` | Query `/nb bind` user binding groups (`q` search filter) |
 | `GET` | `/_nextbridge/stream` | SSE live stream (`log`, `bridge.message`, `driver.*`, `plugin.*`) |
 | `GET` | `/_nextbridge/ui/` | Built-in shadcn/ui WebUI Console (when `plugins.admin.webui` is `true`); public sign-in page, `503` if not built |
+| `GET` | `/_nextbridge/wallpapers` | Public sign-in manifest without administrator labels. `config: null` selects the default illustration. |
+| `GET` | `/_nextbridge/wallpapers/{asset}` | Only currently published uploads are served. Other assets return `404`. |
+| `GET` / `PUT` / `DELETE` | `/_nextbridge/admin/wallpapers` | Admin only: read, save or restore defaults. Send the returned `revision` in `If-Match` to reject stale updates with `409`. |
+
+Wallpaper endpoints require both the Admin API and WebUI to be enabled. `PUT` accepts JSON with `items`, `rotationEnabled`, `intervalSeconds` (3–300), `order` (`sequential` / `random`) and `blurStrength` (0–48). Each item has `source: builtin` (`builtin: bridge` or `template`), `source: url` (`url`), or `source: upload` (`data` image Data URL for new uploads or `asset` to reuse a published image).
 
 `/platforms` returns localized `name` and `channel_fields[].label` objects with `zh` and `en` keys alongside the original flat fields. Driver updates and deletions check the registry: invalid or unknown platforms return `400`, missing instances on known platforms return `404`. For a declared but not yet loaded external driver, validation checks structure without importing modules from a draft.
 

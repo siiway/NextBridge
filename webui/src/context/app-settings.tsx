@@ -1,19 +1,21 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { BRIDGE_WALLPAPER, DEFAULT_AUTH_WALLPAPERS, DEFAULT_WALLPAPER_ITEM } from "@/config";
-import type { AuthWallpapersConfig, WallpaperItem } from "@/types";
-import { useI18n } from "./i18n-context";
-
-const storageKey = "nb-wallpapers";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { DEFAULT_AUTH_WALLPAPERS, DEFAULT_WALLPAPER_ITEM, TEMPLATE_WALLPAPER } from "@/config";
+import { api, API_BASE } from "@/lib/api";
+import type { AuthWallpapersConfig, WallpaperItem, WallpaperPayload, WallpaperSnapshot } from "@/types";
+import { useAuth } from "./auth";
 
 interface AppSettings {
   wallpapers: AuthWallpapersConfig;
-  updateWallpapers: (value: AuthWallpapersConfig) => void;
-  resetWallpapers: () => void;
+  status: "loading" | "ready" | "error";
+  reloadWallpapers: () => void;
+  saveWallpapers: (value: AuthWallpapersConfig | null) => Promise<void>;
 }
+
 const SettingsContext = createContext<AppSettings | null>(null);
 
 export function validWallpaperUrl(value: string) {
   try {
+    if (value.startsWith("//") || value.includes("\\") || value.length > 4096) return false;
     const url = new URL(value, location.origin);
     if (url.username || url.password) return false;
     return value.startsWith("/") ? url.origin === location.origin : /^https:\/\//i.test(value);
@@ -22,50 +24,108 @@ export function validWallpaperUrl(value: string) {
   }
 }
 
-function loadSettings(): AuthWallpapersConfig {
+function unpack({ config }: WallpaperSnapshot): AuthWallpapersConfig {
+  if (!config) return DEFAULT_AUTH_WALLPAPERS;
+  const items = config.items.map((item, index): WallpaperItem => {
+    if (item.source === "builtin") {
+      return item.builtin === "bridge" ? DEFAULT_WALLPAPER_ITEM : TEMPLATE_WALLPAPER;
+    }
+    const id = `${item.source}-${index}`;
+    const label = item.label ?? "";
+    if (item.source === "url") return { id, label, source: item.source, url: item.url };
+    return {
+      id,
+      label,
+      source: item.source,
+      asset: item.asset,
+      url: `${API_BASE}/wallpapers/${encodeURIComponent(item.asset)}`,
+    };
+  });
+  return { ...config, items };
+}
+
+function pack(config: AuthWallpapersConfig): WallpaperPayload {
+  return {
+    ...config,
+    items: config.items.map((item) => {
+      if (item.builtin)
+        return { source: "builtin", builtin: item.id === "bridge" ? "bridge" : "template" };
+      if (item.source === "upload") {
+        return item.asset
+          ? { source: "upload", label: item.label, asset: item.asset }
+          : { source: "upload", label: item.label, data: item.url };
+      }
+      return { source: "url", label: item.label, url: item.url };
+    }),
+  };
+}
+
+// Never publish a browser-only wallpaper implicitly: its audience was one user.
+export function readLegacyWallpapers(): AuthWallpapersConfig | null {
   try {
-    const value = JSON.parse(localStorage.getItem(storageKey) || "null") as AuthWallpapersConfig | null;
-    if (!value || !Array.isArray(value.items)) return DEFAULT_AUTH_WALLPAPERS;
+    const value = JSON.parse(
+      localStorage.getItem("nb-wallpapers") || "null",
+    ) as AuthWallpapersConfig | null;
+    if (!value || !Array.isArray(value.items)) return null;
     const items: WallpaperItem[] = [];
     for (const item of value.items.slice(0, 20)) {
-      // Resolve built-ins at runtime so a new Vite asset hash never breaks saved preferences.
-      if (item.id === "default") items.push(DEFAULT_WALLPAPER_ITEM);
-      else if (item.id === "bridge") items.push(BRIDGE_WALLPAPER);
-      else if (
-        typeof item.label === "string" &&
-        typeof item.url === "string" &&
-        (validWallpaperUrl(item.url) || /^data:image\/(jpeg|png|webp|avif|gif);base64,/.test(item.url))
-      )
-        items.push(item);
+      if (item.id === "default") items.push(TEMPLATE_WALLPAPER);
+      else if (item.id === "bridge") items.push(DEFAULT_WALLPAPER_ITEM);
+      else if (typeof item.label === "string" && typeof item.url === "string") {
+        if (validWallpaperUrl(item.url))
+          items.push({ id: item.id, label: item.label, url: item.url, source: "url" });
+        else if (/^data:image\/(jpeg|png|webp|avif|gif);base64,/.test(item.url))
+          items.push({ id: item.id, label: item.label, url: item.url, source: "upload" });
+      }
     }
-    if (!items.length) return DEFAULT_AUTH_WALLPAPERS;
-    return {
-      items,
-      rotationEnabled: value.rotationEnabled === true,
-      order: value.order === "random" ? "random" : "sequential",
-      blurStrength: Number.isFinite(value.blurStrength) ? value.blurStrength : 24,
-      intervalSeconds: Number.isFinite(value.intervalSeconds) ? value.intervalSeconds : 8,
-    };
+    return items.length ? { ...value, items } : null;
   } catch {
-    return DEFAULT_AUTH_WALLPAPERS;
+    return null;
   }
 }
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
-  const [wallpapers, setWallpapers] = useState(loadSettings);
-  function updateWallpapers(next: AuthWallpapersConfig) {
-    try {
-      if (next === DEFAULT_AUTH_WALLPAPERS) localStorage.removeItem(storageKey);
-      else localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      throw new Error(t("wp.storageWarn"));
-    }
-    setWallpapers(next);
+  const { user, checking } = useAuth();
+  const [wallpapers, setWallpapers] = useState(DEFAULT_AUTH_WALLPAPERS);
+  const [revision, setRevision] = useState("");
+  const [status, setStatus] = useState<AppSettings["status"]>("loading");
+  const [retry, setRetry] = useState(0);
+
+  function apply(snapshot: WallpaperSnapshot) {
+    setWallpapers(unpack(snapshot));
+    setRevision(snapshot.revision);
+    setStatus("ready");
   }
-  const resetWallpapers = () => updateWallpapers(DEFAULT_AUTH_WALLPAPERS);
+
+  useEffect(() => {
+    if (checking) return;
+    let active = true;
+    setStatus("loading");
+    api
+      .getWallpapers(Boolean(user))
+      .then((snapshot) => {
+        if (active) apply(snapshot);
+      })
+      .catch(() => {
+        if (!active) return;
+        setStatus("error");
+        setWallpapers(DEFAULT_AUTH_WALLPAPERS);
+      });
+    return () => {
+      active = false;
+    };
+  }, [checking, user, retry]);
+
+  async function saveWallpapers(config: AuthWallpapersConfig | null) {
+    if (!user || status !== "ready") throw new Error("Settings not loaded");
+    const result = await api.saveWallpapers(config && pack(config), revision);
+    apply(result);
+  }
+
   return (
-    <SettingsContext.Provider value={{ wallpapers, updateWallpapers, resetWallpapers }}>
+    <SettingsContext.Provider
+      value={{ wallpapers, status, reloadWallpapers: () => setRetry((v) => v + 1), saveWallpapers }}
+    >
       {children}
     </SettingsContext.Provider>
   );

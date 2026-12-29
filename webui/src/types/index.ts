@@ -3,6 +3,7 @@ export interface WallpaperItem {
   url: string;
   label: string;
   builtin?: boolean;
+  asset?: string;
   source?: "builtin" | "upload" | "url";
 }
 
@@ -12,6 +13,20 @@ export interface AuthWallpapersConfig {
   intervalSeconds: number;
   order: "sequential" | "random";
   blurStrength: number;
+}
+
+export type PublishedWallpaper =
+  | { source: "builtin"; builtin: "bridge" | "template" }
+  | { source: "url"; url: string; label?: string }
+  | { source: "upload"; asset: string; label?: string };
+
+export type WallpaperPayload = Omit<AuthWallpapersConfig, "items"> & {
+  items: (PublishedWallpaper | { source: "upload"; data: string; label: string })[];
+};
+
+export interface WallpaperSnapshot {
+  revision: string;
+  config: (Omit<AuthWallpapersConfig, "items"> & { items: PublishedWallpaper[] }) | null;
 }
 
 export type OverlayPosition =

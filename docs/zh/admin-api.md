@@ -64,6 +64,11 @@ global:
 | `GET` | `/_nextbridge/bindings` | 查询 `/nb bind` 跨平台用户绑定分组（支持 `q` 搜索） |
 | `GET` | `/_nextbridge/stream` | SSE 实时事件流（推送 `log`、`bridge.message`、`driver.*`、`plugin.*`） |
 | `GET` | `/_nextbridge/ui/` | 内置 shadcn/ui WebUI 控制台（当 `plugins.admin.webui` 为 `true` 时挂载）；登录页无需认证，未构建时返回 `503` |
+| `GET` | `/_nextbridge/wallpapers` | 公开登录壁纸清单，不包含管理员设置的图片名称。`config: null` 表示默认插画。 |
+| `GET` | `/_nextbridge/wallpapers/{asset}` | 仅提供当前发布的上传图片，未发布的资源返回 `404`。 |
+| `GET` / `PUT` / `DELETE` | `/_nextbridge/admin/wallpapers` | 管理员读取、保存或恢复默认。写入可通过 `If-Match` 提交读取到的 `revision`；版本冲突返回 `409`。 |
+
+壁纸接口仅在管理 API 和 WebUI 均启用时注册。`PUT` 提交 JSON，包含 `items`、`rotationEnabled`、`intervalSeconds`（3–300）、`order`（`sequential` / `random`）和 `blurStrength`（0–48）。每项 `source` 为 `builtin`（`builtin: bridge` 或 `template`）、`url`（`url`）或 `upload`（新图片传 `data` 图片 Data URL，已发布图片复用 `asset`）。
 
 `/platforms` 的 `name` 和 `channel_fields[].label` 按 `zh`、`en` 返回本地化文本，同时保留原来的扁平字段。驱动配置写入和删除均使用注册表检查平台：平台非法或未知返回 `400`，已知平台下的实例不存在返回 `404`。校验新声明但尚未加载的外部驱动时只检查配置结构，不执行草稿中的模块。
 

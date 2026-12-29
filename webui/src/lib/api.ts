@@ -1,3 +1,4 @@
+import type { WallpaperPayload, WallpaperSnapshot } from "@/types";
 import { pageLoading } from "./page-loading";
 import type {
   AuditEntry,
@@ -97,6 +98,16 @@ function buildIfMatch(opts?: { expectedSha?: string | null; force?: boolean }) {
 }
 
 export const api = {
+  getWallpapers: (admin: boolean) =>
+    request<WallpaperSnapshot>(admin ? "/admin/wallpapers" : "/wallpapers"),
+
+  saveWallpapers: (config: WallpaperPayload | null, revision: string) =>
+    request<WallpaperSnapshot>("/admin/wallpapers", {
+      method: config ? "PUT" : "DELETE",
+      headers: { "If-Match": `"${revision}"` },
+      body: config ? JSON.stringify(config) : undefined,
+    }),
+
   checkAuth: () =>
     request<{ authenticated: boolean; user: string | null; method: string | null }>(
       "/auth/me",

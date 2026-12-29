@@ -34,7 +34,7 @@ Assets are loaded with relative paths and automatically respect `global.http.roo
 ## Highlights
 
 - **Navigation**: Press `Ctrl+B` / `⌘B` to collapse the sidebar. Use `Ctrl+K` / `⌘K` to open the command sheet and find a page, rule ID or driver instance, run the simulator or reload configuration. Select the connection indicator for service status. On mobile, tap or hold and slide across the dock; Menu opens all destinations.
-- **Appearance and sign-in wallpapers**: Change language and theme in the top bar. In Settings → Appearance, select the template wallpaper, bridge illustration, local images (up to 2 MB each) or HTTPS images, then set blur and rotation. Save and choose Preview sign-in page in the user menu without signing out. Preferences stay in this browser. Images are not uploaded to NextBridge; the browser requests external URLs directly.
+- **Appearance and sign-in wallpapers**: The NextBridge bridge illustration is the default. In Settings → Appearance → Sign-in wallpaper, choose images, blur and rotation, select Save to server, then Preview sign-in page in the account menu.
 - **Searchable pickers**: Rule and driver editors, the simulator and log filters use floating menus so searching does not resize the sheet.
 - **Built-in Contextual Configuration Help**: Includes bilingual setup notes, channel field guides, and field descriptions for all 17 platform drivers, plus rule template variables and global config cheat sheets with direct links to [NextBridge Documentation](https://nextbridge.siiway.org/).
 
@@ -45,6 +45,14 @@ Assets are loaded with relative paths and automatically respect `global.http.roo
 - **Drivers & Plugins**: Filter by platform, source and status. Inspect details, restart or reload drivers and enable or disable plugins. The driver editor generates fields for the selected platform. Blank or masked (`***`) secret fields retain their previous values.
 - **Activity**: View, pause or copy SSE logs, search audit entries by event and outcome, compare changes in the details panel, and inspect or remove account bindings created via `/nb bind`. Audit search includes User-Agent. When `global.log.memory_limit` exceeds 300, select Load buffered history to browse older in-memory entries by page.
 - **Settings**: Edit six hot-reloadable options. Only explicitly selecting Full config requests the raw file, including secrets. Edit alongside the configuration reference, validate changes, check for conflicts and save with a `.bak` backup and restart notices.
+
+## Wallpaper storage and privacy
+
+Settings live in `webui/wallpapers.json` and uploads in `webui/wallpapers/` under `NEXTBRIDGE_DATA_PATH` (default `data/`, mounted by Docker Compose). Other devices see changes the next time they open or refresh the sign-in page. Restarts and frontend builds preserve these files. Reset immediately restores the built-in default and removes retired uploads.
+
+Use up to 20 JPEG, PNG, WebP, AVIF or GIF images, each up to 2 MB and 24 megapixels. Allow for Base64 overhead (about one third) in reverse proxy body limits. The first custom image replaces the default. Older browser-only wallpapers are not uploaded automatically. In the original browser, select Import previous browser wallpapers, review the draft and save to publish it.
+
+**Sign-in wallpapers are public.** Do not use private photos or URLs containing credentials. HTTPS links and same-site paths are stored as URLs and requested by each visitor’s browser, not downloaded by the server.
 
 ## Developing the Frontend
 

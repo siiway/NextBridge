@@ -211,15 +211,15 @@ export function App() {
   return (
     <ThemeProvider>
       <I18nProvider>
-        <AppSettingsProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <AppSettingsProvider>
             <TooltipProvider>
               <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <RouterShell />
               </HashRouter>
             </TooltipProvider>
-          </AuthProvider>
-        </AppSettingsProvider>
+          </AppSettingsProvider>
+        </AuthProvider>
       </I18nProvider>
     </ThemeProvider>
   );

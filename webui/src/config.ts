@@ -1,10 +1,10 @@
-import defaultWallpaper from "@/assets/default-auth.jpg";
+import templateWallpaper from "@/assets/default-auth.jpg";
 import bridge from "@/assets/bridge.svg";
 import type { AuthWallpapersConfig, WallpaperItem } from "@/types";
 
 export const REPO_URL = "https://github.com/siiway/NextBridge";
 
-export const BRIDGE_WALLPAPER: WallpaperItem = {
+export const DEFAULT_WALLPAPER_ITEM: WallpaperItem = {
   id: "bridge",
   url: bridge,
   label: "NextBridge",
@@ -12,10 +12,10 @@ export const BRIDGE_WALLPAPER: WallpaperItem = {
   builtin: true,
 };
 
-export const DEFAULT_WALLPAPER_ITEM: WallpaperItem = {
-  id: "default",
-  url: defaultWallpaper,
-  label: "Default Wallpaper",
+export const TEMPLATE_WALLPAPER: WallpaperItem = {
+  id: "template",
+  url: templateWallpaper,
+  label: "Shadcn",
   builtin: true,
   source: "builtin",
 };
@@ -25,5 +25,5 @@ export const DEFAULT_AUTH_WALLPAPERS: AuthWallpapersConfig = {
   rotationEnabled: true,
   intervalSeconds: 8,
   order: "sequential",
-  blurStrength: 24,
+  blurStrength: 14,
 };

@@ -28,8 +28,10 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Combobox } from "@/components/ui/combobox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WallpaperBackdrop } from "@/components/layout/WallpaperBackdrop";
-import { BRIDGE_WALLPAPER } from "@/config";
-import { useAppSettings, validWallpaperUrl } from "@/context/app-settings";
+import { DEFAULT_WALLPAPER_ITEM, TEMPLATE_WALLPAPER } from "@/config";
+import { ApiError } from "@/lib/api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useAppSettings, validWallpaperUrl, readLegacyWallpapers } from "@/context/app-settings";
 import { useI18n, type TranslateFn } from "@/context/i18n-context";
 import { cn } from "@/lib/utils";
 import type { AuthWallpapersConfig, WallpaperItem } from "@/types";
@@ -56,7 +58,11 @@ function readFileAsDataUrl(file: File, errMsg: string): Promise<string> {
 }
 
 export function WallpaperSettingsPanel() {
-  const { wallpapers, updateWallpapers, resetWallpapers } = useAppSettings();
+  const { wallpapers, status, reloadWallpapers, saveWallpapers } = useAppSettings();
+  const [legacy, setLegacy] = useState(readLegacyWallpapers);
+  const [imported, setImported] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const { t } = useI18n();
   const [config, setConfig] = useState<AuthWallpapersConfig>(wallpapers);
   const [uploading, setUploading] = useState(false);
@@ -68,22 +74,32 @@ export function WallpaperSettingsPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setConflict(false);
+    setImported(false);
     setConfig(wallpapers);
     setIntervalText(String(wallpapers.intervalSeconds));
     setPreviewIndex(0);
   }, [wallpapers]);
 
+  function addItems(items: WallpaperItem[]) {
+    // The first custom wallpaper should replace the stock placeholder, not follow it.
+    const previous = config.items.length === 1 && config.items[0].builtin ? [] : config.items;
+    setConfig({ ...config, items: [...previous, ...items] });
+    setPreviewIndex(previous.length);
+  }
+
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const remaining = Math.max(0, 20 - config.items.length);
-    if (remaining === 0) {
+    const remaining =
+      config.items.length === 1 && config.items[0].builtin ? 20 : 20 - config.items.length;
+    if (files.length > remaining) {
       toast.error(t("wp.maxError"));
       return;
     }
     setUploading(true);
     try {
       const added: WallpaperItem[] = [];
-      for (const file of Array.from(files).slice(0, remaining)) {
+      for (const file of Array.from(files)) {
         if (file.size > 2_000_000 || !/^image\/(jpeg|png|webp|avif|gif)$/.test(file.type)) {
           throw new Error(t("wp.fileError"));
         }
@@ -96,9 +112,7 @@ export function WallpaperSettingsPanel() {
           source: "upload",
         });
       }
-      const nextItems = [...config.items, ...added];
-      setConfig((prev) => ({ ...prev, items: nextItems }));
-      setPreviewIndex(nextItems.length - 1);
+      addItems(added);
       toast.success(t("wp.addedToast", { count: added.length }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("wp.addFailed"));
@@ -126,9 +140,7 @@ export function WallpaperSettingsPanel() {
       builtin: false,
       source: "url",
     };
-    const nextItems = [...config.items, item];
-    setConfig((prev) => ({ ...prev, items: nextItems }));
-    setPreviewIndex(nextItems.length - 1);
+    addItems([item]);
     setNewUrl("");
     setNewLabel("");
   };
@@ -153,15 +165,44 @@ export function WallpaperSettingsPanel() {
     setPreviewIndex((prev) => Math.max(0, Math.min(prev, next.length - 1)));
   };
 
-  function save(reset = false) {
+  async function save(reset = false) {
+    if (saving || uploading || status !== "ready") return;
+    setSaving(true);
     try {
-      if (reset) resetWallpapers();
-      else updateWallpapers({ ...config, intervalSeconds: clampInterval(intervalText) });
+      await saveWallpapers(reset ? null : { ...config, intervalSeconds: clampInterval(intervalText) });
+      if (imported && !reset) {
+        try {
+          localStorage.removeItem("nb-wallpapers");
+        } catch {
+          /* The published copy is independent. */
+        }
+        setLegacy(null);
+      }
       toast.success(t(reset ? "wp.restored" : "wp.saved"));
-    } catch {
-      toast.error(t("wp.storageWarn"));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setConflict(true);
+      else if (err instanceof ApiError && (err.status === 400 || err.status === 413))
+        toast.error(t("wp.invalidUpload"));
+      else toast.error(t("wp.storageWarn"));
+    } finally {
+      setSaving(false);
     }
   }
+
+  if (status === "loading") return <Spinner aria-label={t("loading")} />;
+  if (status === "error")
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{t("wp.loadError")}</AlertDescription>
+        <Button variant="outline" onClick={reloadWallpapers}>
+          {t("refresh")}
+        </Button>
+      </Alert>
+    );
+
+  const alternative = config.items.some((item) => item.id === "bridge")
+    ? TEMPLATE_WALLPAPER
+    : DEFAULT_WALLPAPER_ITEM;
 
   return (
     <Card>
@@ -169,7 +210,17 @@ export function WallpaperSettingsPanel() {
         <CardTitle>{t("wp.title")}</CardTitle>
         <CardDescription>{t("wp.desc")}</CardDescription>
       </CardHeader>
-      <CardContent className="grid min-w-0 items-start gap-5 xl:grid-cols-2">
+      {conflict && (
+        <CardContent>
+          <Alert variant="destructive">
+            <AlertDescription>{t("wp.conflict")}</AlertDescription>
+            <Button variant="outline" size="sm" onClick={reloadWallpapers}>
+              {t("reloadLatest")}
+            </Button>
+          </Alert>
+        </CardContent>
+      )}
+      <CardContent inert={saving || uploading} className="grid min-w-0 items-start gap-5 xl:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -298,6 +349,21 @@ export function WallpaperSettingsPanel() {
             </div>
           </div>
 
+          {legacy && !imported && (
+            <Button
+              variant="outline"
+              disabled={saving || uploading}
+              onClick={() => {
+                setConfig(legacy);
+                setIntervalText(String(legacy.intervalSeconds));
+                setPreviewIndex(0);
+                setImported(true);
+                toast.info(t("wp.imported"));
+              }}
+            >
+              {t("wp.import")}
+            </Button>
+          )}
           <form
             onSubmit={handleAddUrl}
             className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3"
@@ -307,6 +373,7 @@ export function WallpaperSettingsPanel() {
                 <FieldLabel htmlFor="wp-url">{t("wp.addUrlLabel")}</FieldLabel>
                 <Input
                   id="wp-url"
+                  maxLength={4096}
                   placeholder="https://example.com/wallpaper.jpg"
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
@@ -314,6 +381,7 @@ export function WallpaperSettingsPanel() {
               </Field>
               <div className="flex items-center gap-2">
                 <Input
+                  maxLength={255}
                   aria-label={t("wp.nameAria")}
                   placeholder={t("wp.namePlaceholder")}
                   value={newLabel}
@@ -355,9 +423,11 @@ export function WallpaperSettingsPanel() {
                     <span className="truncate font-mono text-xs text-muted-foreground">
                       {item.builtin
                         ? "NextBridge"
-                        : item.url.startsWith("data:")
-                          ? t("wp.embeddedData")
-                          : item.url}
+                        : item.asset
+                          ? t("wp.onServer")
+                          : item.url.startsWith("data:")
+                            ? t("wp.embeddedData")
+                            : item.url}
                     </span>
                   </div>
                   <div className="grid shrink-0 grid-cols-2 gap-0.5 sm:flex">
@@ -408,29 +478,35 @@ export function WallpaperSettingsPanel() {
         </div>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" disabled={uploading} onClick={() => save(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving || uploading || conflict}
+          onClick={() => void save(true)}
+        >
           <RotateCcwIcon data-icon="inline-start" />
           {t("wp.restoreDefault")}
         </Button>
         <Button
           variant="secondary"
           size="sm"
+          disabled={saving || uploading}
           onClick={() => {
-            if (config.items.some((item) => item.id === BRIDGE_WALLPAPER.id)) {
-              setPreviewIndex(config.items.findIndex((item) => item.id === BRIDGE_WALLPAPER.id));
-              return;
-            }
-            if (config.items.length >= 20) return toast.error(t("wp.maxError"));
-            setConfig({
-              ...config,
-              items: [BRIDGE_WALLPAPER, ...config.items.filter((item) => !item.builtin)],
-            });
+            const custom = config.items.filter((item) => !item.builtin);
+            if (custom.length >= 20) return toast.error(t("wp.maxError"));
+            setConfig({ ...config, items: [alternative, ...custom] });
             setPreviewIndex(0);
           }}
         >
-          {t("wp.bridge")}
+          {t(alternative.id === "bridge" ? "wp.bridge" : "wp.template")}
         </Button>
-        <Button className="ml-auto" size="sm" disabled={uploading} onClick={() => save()}>
+        <Button
+          className="ml-auto"
+          size="sm"
+          disabled={saving || uploading || conflict}
+          onClick={() => void save()}
+        >
+          {saving && <Spinner data-icon="inline-start" />}
           {t("wp.saveConfig")}
         </Button>
       </CardFooter>

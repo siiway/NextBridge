@@ -29,6 +29,8 @@ from services.reload import HOT_RELOAD_GLOBAL_KEYS, ReloadEngine, ReloadError
 from services.config_io import config_format_for_path
 from services.platform_catalog import valid_platform_name
 from services.routing_preview import simulate_routing
+from services.util import get_data_path
+from services.wallpapers import MAX_REQUEST_BYTES, WallpaperConflict, WallpaperStore
 from services.webui_support import (
     SENSITIVE_KEY_HINTS as _SENSITIVE_KEY_HINTS,
     SESSION_COOKIE_NAME,
@@ -1486,6 +1488,110 @@ def build_admin_app(
                 "WebUI not built; Admin API remains available. From the repository "
                 "root run `pnpm --dir webui install` then `pnpm --dir webui run build`."
             )
+
+        wallpapers = WallpaperStore(Path(get_data_path()) / "webui")
+
+        def _wallpaper_snapshot(*, public: bool) -> JSONResponse:
+            try:
+                return _ok(wallpapers.snapshot(public=public))
+            except (OSError, ValueError):
+                return _err(
+                    503, "wallpaper_unavailable", "Could not load wallpaper settings"
+                )
+
+        @app.get("/wallpapers")
+        def _login_wallpapers() -> JSONResponse:
+            return _wallpaper_snapshot(public=True)
+
+        @app.get("/wallpapers/{asset}")
+        def _login_wallpaper_image(asset: str) -> Response:
+            try:
+                image = wallpapers.image(asset)
+            except (OSError, ValueError):
+                image = None
+            if image is None:
+                raise HTTPException(status_code=404)
+            content, media_type = image
+            return Response(
+                content,
+                media_type=media_type,
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                },
+            )
+
+        @app.get("/admin/wallpapers")
+        def _wallpaper_settings(_actor: str = Depends(_require_auth)) -> JSONResponse:
+            return _wallpaper_snapshot(public=False)
+
+        @app.put("/admin/wallpapers")
+        @app.delete("/admin/wallpapers")
+        async def _publish_wallpapers(
+            request: Request, actor: str = Depends(_require_auth)
+        ) -> JSONResponse:
+            body = None
+            if request.method == "PUT":
+                if (
+                    request.headers.get("content-type", "")
+                    .split(";")[0]
+                    .strip()
+                    .lower()
+                    != "application/json"
+                ):
+                    raise AdminError(
+                        "Expected JSON", code="invalid_wallpapers", status=415
+                    )
+                size = request.headers.get("content-length")
+                if (
+                    size is not None
+                    and size.isdecimal()
+                    and (len(size) > 12 or int(size) > MAX_REQUEST_BYTES)
+                ):
+                    raise AdminError(
+                        "Wallpaper request too large",
+                        code="wallpaper_too_large",
+                        status=413,
+                    )
+                body = bytearray()
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > MAX_REQUEST_BYTES:
+                        raise AdminError(
+                            "Wallpaper request too large",
+                            code="wallpaper_too_large",
+                            status=413,
+                        )
+                    body.extend(chunk)
+            try:
+                result = await asyncio.to_thread(
+                    wallpapers.publish, body, _extract_expected_sha(request, None)
+                )
+            except WallpaperConflict as exc:
+                raise AdminError(
+                    "Wallpaper settings changed. Reload before saving.",
+                    code="conflict",
+                    status=409,
+                ) from exc
+            except ValueError as exc:
+                raise AdminError(
+                    "Invalid wallpaper settings or image", code="invalid_wallpapers"
+                ) from exc
+            except OSError as exc:
+                raise AdminError(
+                    "Could not save wallpaper settings",
+                    code="wallpaper_io_error",
+                    status=500,
+                ) from exc
+            audit.record(
+                "wallpapers.reset" if body is None else "wallpapers.update",
+                actor=actor,
+                request=request,
+                after={
+                    "count": len(result["config"]["items"]) if result["config"] else 0
+                },
+            )
+            return _ok(result)
 
         def _asset_path(name: str) -> Path:
             if Path(name).anchor or ".." in Path(name).parts:
