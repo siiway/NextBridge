@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from drivers.registry import register
 import asyncio
@@ -66,8 +66,8 @@ _PROXY_MEDIA_SUFFIXES = (".discordapp.com", ".discordapp.net", ".discord.com")
 
 class YunhuChannel(BaseModel):
     chat_id: str = channel_field("群聊 / 用户 ID", "Chat ID", "12345678")
-    chat_type: str | None = channel_field(
-        "类型 (group/user)", "Chat Type", "group", default=None
+    chat_type: Literal["group", "user"] = channel_field(
+        "聊天类型", "Chat Type", "group", default="group"
     )
 
 

@@ -381,6 +381,7 @@ async def main():
         retention=validated_global.log.retention_days,
         compression=validated_global.log.compression,
         event_bus=event_bus,
+        client_ip_header=validated_global.http.client_ip_header,
     )
 
     plugin_cfg = validated_global.plugins

@@ -137,6 +137,20 @@ class HttpConfig(BaseModel):
     root_path: str = ""
     """Optional ASGI root_path, useful behind path-prefixed reverse proxies."""
 
+    client_ip_header: str | None = None
+    """HTTP header carrying the real client IP when running behind a reverse proxy.
+
+    For example ``X-Forwarded-For`` or ``X-Real-IP``. When ``None`` (default),
+    forwarded headers are ignored and the ASGI peer address is used. Only enable
+    this when a trusted reverse proxy sets or overwrites the header.
+
+    Example::
+
+        global:
+          http:
+            client_ip_header: X-Forwarded-For
+    """
+
     log_level: Literal["critical", "error", "warning", "info", "debug"] = "info"
     """Uvicorn log level used by the shared HTTP server."""
 
@@ -160,6 +174,19 @@ class HttpConfig(BaseModel):
         if not rp.startswith("/"):
             rp = f"/{rp}"
         return rp.rstrip("/")
+
+    @field_validator("client_ip_header", mode="before")
+    def normalize_client_ip_header(cls, v):
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError(f"Invalid http.client_ip_header: {v}")
+        header = v.strip()
+        if not header:
+            return None
+        if not header.isascii() or any(c.isspace() or c == ":" for c in header):
+            raise ValueError(f"Invalid http.client_ip_header: {v}")
+        return header
 
     @field_validator("enable", mode="before")
     def normalize_enable(cls, v):

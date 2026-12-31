@@ -110,7 +110,8 @@ To avoid clobbering an edit made outside the API, send the `sha256` you last rea
 |---|---|---|
 | `PUT` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | Create or update a driver instance config (passing `***` for secrets keeps existing values) and reload drivers |
 | `DELETE` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | Remove a driver instance config and stop it |
-| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | Remove a linked cross-platform user binding |
+| `POST` | `/_nextbridge/admin/bindings` | Send `source` and `target` objects, each with string fields `instance_id` and `platform_user_id`. Link accounts on different instances or add an unbound account to an existing group. Returns `data.global_user_id` on success or `409` on conflict. |
+| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | Unlink only the specified account and keep all other group members |
 
 ## Plugins
 

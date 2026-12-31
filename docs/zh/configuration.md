@@ -249,6 +249,7 @@ NextBridge 使用 SQLAlchemy 进行数据库操作，支持多种数据库后端
 |---|---|---|---|
 | `http.host` | 否 | `"0.0.0.0"` | 共享 HTTP 服务器绑定的主机/IP |
 | `http.port` | 否 | `9080` | 共享 HTTP 服务器端口 |
+| `http.client_ip_header` | 否 | `null` | 审计日志和登录限流使用的客户端 IP 请求头。默认使用 ASGI 对端地址。仅当可信反向代理会覆盖该头时才设置，例如 `X-Real-IP`。逗号分隔的地址列表取首项。 |
 | `http.root_path` | 否 | `""` | ASGI `root_path`，在带路径前缀的反向代理后使用 |
 | `http.log_level` | 否 | `"info"` | Uvicorn 日志级别（`critical`、`error`、`warning`、`info`、`debug`） |
 | `http.enable` | 否 | `"unset"` | HTTP 服务器启动模式。`"unset"`：当有驱动器挂载子应用或开启了管理 API/WebUI 时自动启动。`"true"`：始终启动。`"false"`：从不启动。 |
@@ -294,12 +295,16 @@ NextBridge 从四个来源加载驱动器（优先级高者覆盖低者）：
 from pydantic import BaseModel
 from drivers import DriverMeta, channel_field
 
+
 class Room(BaseModel):
     room_id: str = channel_field("房间 ID", "Room ID", "abc")
     thread: str | None = channel_field("话题", "Thread", "123", default=None)
 
+
 class DemoDriver:
-    meta = DriverMeta(platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room)
+    meta = DriverMeta(
+        platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room
+    )
     # ...
 ```
 

@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -50,6 +52,80 @@ function BindingGuide() {
         </p>
       </AlertDescription>
     </Alert>
+  );
+}
+
+function AddBinding({ refresh }: { refresh: () => void }) {
+  const { t } = useI18n();
+  const { data } = useAppData();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [instances, setInstances] = useState(["", ""]);
+  const options = Object.keys(data.drivers).sort();
+  const title = t("addBinding");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const accounts = instances.map((instance_id, index) => ({
+      instance_id,
+      platform_user_id: String(form.get(`user-${index}`) ?? "").trim(),
+    }));
+    setBusy(true);
+    try {
+      await api.addBinding(accounts[0], accounts[1]);
+      setOpen(false);
+      toast.success(t("bindingDone"));
+      refresh();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      const errors: Record<string, string> = {
+        "Select two different instances": "bindingConflictInstances",
+        "Accounts are already linked to each other": "bindingConflictLinked",
+        "Both accounts are already linked to other groups": "bindingConflictBound",
+        "The group already has an account on that instance": "bindingConflictOccupied",
+        "Account already bound": "bindingConflictBound",
+        "Unknown instance": "bindingUnknownInstance",
+      };
+      toast.error(t(errors[message] ?? "actionFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      if (busy) return;
+      if (next) setInstances(["", ""]);
+      setOpen(next);
+    }}>
+      <DialogTrigger asChild><Button size="sm">{title}</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{t("bindingAddDesc")}</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={submit}>
+          {instances.map((instance, index) => (
+            <fieldset key={index} disabled={busy} className="min-w-0">
+              <legend className="mb-2 text-sm">{t("bindingAccount")} {index + 1}</legend>
+              <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                <SmartCombobox value={instance} placeholder={t("colInstance")}
+                  options={options.filter((id) => id !== instances[1 - index]).map((id) => ({ value: id, label: id }))}
+                  onValueChange={(next) => setInstances(instances.map((id, pos) => pos === index ? next : id))} />
+                <Input required pattern=".*\S.*" name={`user-${index}`} aria-label={t("bindingUserId")} placeholder={t("bindingUserId")} />
+              </div>
+            </fieldset>
+          ))}
+          <DialogFooter>
+            <Button type="submit" disabled={busy || instances.includes("")}>
+              {busy && <Spinner data-icon="inline-start" />}{title}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -194,7 +270,10 @@ export function BindingRecords({ rows, loading, error, query, setQuery, refresh 
             <CardTitle className="tabular-nums">
               {t("tabBindings")} ({groups.length})
             </CardTitle>
-            <DocsLinkButton slug="user-commands" size="sm" />
+            <div className="flex gap-2">
+              <AddBinding refresh={refresh} />
+              <DocsLinkButton slug="user-commands" size="sm" />
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <SearchRecords

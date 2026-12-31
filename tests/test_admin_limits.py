@@ -74,6 +74,8 @@ async def test_shared_server_applies_session_lifetime(monkeypatch):
         enabled=True, user="admin", password="test-pass", session_ttl_seconds=7200
     )
     await server.run()
+    assert server._server is not None
+    assert server._server.config.proxy_headers is False
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=server._root_app), base_url="http://test"
     ) as client:

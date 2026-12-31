@@ -7,7 +7,7 @@ Teams 驱动器通过 **Azure Bot Framework** 将 Microsoft Teams 与其他平�
 1. 在 [Azure 门户](https://portal.azure.com/) 创建一个 **Azure Bot** 资源。
 2. 在机器人资源中，记录 **应用程序（客户端）ID**，并在 *证书和密钥* 下创建一个 **客户端密钥**。
 3. 在 *通道* 中，添加 **Microsoft Teams** 通道。
-4. 将机器人的 **消息传递终结点** 设置为 `https://<your-host>:<listen_port><listen_path>`。终结点必须通过 HTTPS 公开可访问（开发阶段可使用 nginx 反向代理或 ngrok / Cloudflare Tunnel 等隧道工具）。
+4. 将机器人的 **消息传递终结点** 设置为 `https://<your-host>:<global.http.port><listen_path>`（共享 HTTP 服务器端口，默认 `9080`；如配置了 `webhook_secret` 则追加 `/<webhook_secret>`）。终结点必须通过 HTTPS 公开可访问（开发阶段可使用 nginx 反向代理或 ngrok / Cloudflare Tunnel 等隧道工具）。
 
 ## 配置项
 
@@ -17,8 +17,8 @@ Teams 驱动器通过 **Azure Bot Framework** 将 Microsoft Teams 与其他平�
 |---|---|---|---|
 | `app_id` | 是 | — | Azure 机器人应用程序（客户端）ID |
 | `app_secret` | 是 | — | Azure 机器人客户端密钥 |
-| `listen_port` | 否 | `3978` | 驱动器监听传入 Activity 的端口 |
 | `listen_path` | 否 | `"/api/messages"` | 消息传递终结点的 HTTP 路径 |
+| `webhook_secret` | 否 | `""` | 可选的安全路径段，追加到消息传递终结点（`/<listen_path>/<webhook_secret>`） |
 | `max_file_size` | 否 | `20971520` | 附件大小上限（字节），默认 20 MB |
 | `proxy` | 否 | — | 所有 Teams API 请求的代理 URL（例如：`http://proxy.example.com:8080` 或 `socks5://proxy.example.com:1080`）。设置为 `null` 可显式禁用此实例的代理（忽略全局代理设置）。 |
 
@@ -35,12 +35,12 @@ Teams 驱动器通过 **Azure Bot Framework** 将 Microsoft Teams 与其他平�
 
 ## 规则通道键
 
-| 键 | 说明 |
-|---|---|
-| `service_url` | 来自传入 Activity 的 Bot Framework 服务 URL（例如 `"https://smba.trafficmanager.net/amer/"`） |
-| `conversation_id` | 来自传入 Activity 的 Teams 会话 ID |
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `service_url` | 是 | 来自传入 Activity 的 Bot Framework 服务 URL（例如 `"https://smba.trafficmanager.net/amer/"`）。因租户所在区域而异，没有默认值 |
+| `conversation_id` | 是 | 来自传入 Activity 的 Teams 会话 ID |
 
-这两个值在驱动器收到的每条消息中均自动存在。可从日志中复制，或使用 webhook 捕获工具在收到第一条消息时获取。
+这两个键均为必填且没有默认值，在驱动器收到的每条消息中均自动存在。可从日志中复制，或使用 webhook 捕获工具在收到第一条消息时获取。
 
 ```json
 {

@@ -60,30 +60,6 @@ function pack(config: AuthWallpapersConfig): WallpaperPayload {
   };
 }
 
-// Never publish a browser-only wallpaper implicitly: its audience was one user.
-export function readLegacyWallpapers(): AuthWallpapersConfig | null {
-  try {
-    const value = JSON.parse(
-      localStorage.getItem("nb-wallpapers") || "null",
-    ) as AuthWallpapersConfig | null;
-    if (!value || !Array.isArray(value.items)) return null;
-    const items: WallpaperItem[] = [];
-    for (const item of value.items.slice(0, 20)) {
-      if (item.id === "default") items.push(TEMPLATE_WALLPAPER);
-      else if (item.id === "bridge") items.push(DEFAULT_WALLPAPER_ITEM);
-      else if (typeof item.label === "string" && typeof item.url === "string") {
-        if (validWallpaperUrl(item.url))
-          items.push({ id: item.id, label: item.label, url: item.url, source: "url" });
-        else if (/^data:image\/(jpeg|png|webp|avif|gif);base64,/.test(item.url))
-          items.push({ id: item.id, label: item.label, url: item.url, source: "upload" });
-      }
-    }
-    return items.length ? { ...value, items } : null;
-  } catch {
-    return null;
-  }
-}
-
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const { user, checking } = useAuth();
   const [wallpapers, setWallpapers] = useState(DEFAULT_AUTH_WALLPAPERS);

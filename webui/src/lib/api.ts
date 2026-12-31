@@ -12,6 +12,8 @@ import type {
   SummaryData,
 } from "./types";
 
+type BindingAccount = Pick<BindingGroup["members"][number], "instance_id" | "platform_user_id">;
+
 function resolveApiBase(): string {
   const path = window.location.pathname;
   const idx = path.indexOf("/_nextbridge/ui");
@@ -252,9 +254,10 @@ export const api = {
     platform: string,
     instanceId: string,
     config: Record<string, unknown>,
-    opts?: { expectedSha?: string | null; force?: boolean },
+    opts?: { expectedSha?: string | null; force?: boolean; createOnly?: boolean },
   ) => {
     const { qs, headers } = buildIfMatch(opts);
+    const query = opts?.createOnly ? `${qs}${qs ? "&" : "?"}create_only=true` : qs;
     return request<{
       platform: string;
       instance_id: string;
@@ -262,7 +265,7 @@ export const api = {
       backup: string | null;
       updated_drivers: string[];
     }>(
-      `/admin/drivers/${encodeURIComponent(platform)}/${encodeURIComponent(instanceId)}${qs}`,
+      `/admin/drivers/${encodeURIComponent(platform)}/${encodeURIComponent(instanceId)}${query}`,
       { method: "PUT", headers, body: JSON.stringify({ config }) },
     );
   },
@@ -305,6 +308,9 @@ export const api = {
     const qs = q ? `?q=${encodeURIComponent(q)}` : "";
     return request<{ bindings: BindingGroup[]; total: number }>(`/bindings${qs}`);
   },
+
+  addBinding: (source: BindingAccount, target: BindingAccount) =>
+    request<{ global_user_id: string }>("/admin/bindings", { method: "POST", body: JSON.stringify({ source, target }) }),
 
   deleteBinding: (instanceId: string, platformUserId: string) =>
     request(

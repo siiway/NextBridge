@@ -346,6 +346,209 @@ async def test_logs_redact_secrets_and_audit_and_bindings(env):
 
 
 @pytest.mark.asyncio
+async def test_binding_api_create_append_conflict_delete_and_audit(env):
+    for instance_id in ("dc_main", "tg_main", "feishu_main"):
+        env["dm"].drivers[instance_id] = FakeDriver()
+
+    def account(instance_id: str, user_id: str) -> dict[str, str]:
+        return {"instance_id": instance_id, "platform_user_id": user_id}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+        headers={"User-Agent": "BindingConsole/1.0"},
+    ) as client:
+        created = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", " u100 "),
+                "target": account("dc_main", "d200"),
+            },
+        )
+        assert created.status_code == 200, created.text
+        global_id = created.json()["data"]["global_user_id"]
+        assert global_id
+
+        appended_source = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", "u100"),
+                "target": account("feishu_main", "f400"),
+            },
+        )
+        assert appended_source.status_code == 200, appended_source.text
+        assert appended_source.json()["data"]["global_user_id"] == global_id
+
+        appended_target = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("tg_main", "t300"),
+                "target": account("qq_main", "u100"),
+            },
+        )
+        assert appended_target.status_code == 200, appended_target.text
+        assert appended_target.json()["data"]["global_user_id"] == global_id
+
+        groups = (await client.get("/bindings")).json()["data"]["bindings"]
+        assert len(groups) == 1
+        assert groups[0]["global_user_id"] == global_id
+        assert {
+            member["instance_id"]: member["platform_user_id"]
+            for member in groups[0]["members"]
+        } == {
+            "qq_main": "u100",
+            "dc_main": "d200",
+            "feishu_main": "f400",
+            "tg_main": "t300",
+        }
+
+        second = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", "u101"),
+                "target": account("dc_main", "d201"),
+            },
+        )
+        assert second.status_code == 200, second.text
+        second_id = second.json()["data"]["global_user_id"]
+        assert second_id != global_id
+
+        duplicate = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", "u100"),
+                "target": account("dc_main", "d200"),
+            },
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["error"]["code"] == "binding_conflict"
+        assert "already linked to each other" in duplicate.json()["error"]["message"]
+
+        both_bound = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", "u100"),
+                "target": account("dc_main", "d201"),
+            },
+        )
+        assert both_bound.status_code == 409
+        assert both_bound.json()["error"]["code"] == "binding_conflict"
+        assert "linked to other groups" in both_bound.json()["error"]["message"]
+
+        occupied = await client.post(
+            "/admin/bindings",
+            json={
+                "source": account("qq_main", "u100"),
+                "target": account("dc_main", "d202"),
+            },
+        )
+        assert occupied.status_code == 409
+        assert occupied.json()["error"]["code"] == "binding_conflict"
+
+        removed = await client.delete("/admin/bindings/dc_main/d200")
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["data"] == {
+            "removed": True,
+            "instance_id": "dc_main",
+            "platform_user_id": "d200",
+        }
+        groups = {
+            group["global_user_id"]: group
+            for group in (await client.get("/bindings")).json()["data"]["bindings"]
+        }
+        assert set(groups) == {global_id, second_id}
+        assert {
+            member["instance_id"]: member["platform_user_id"]
+            for member in groups[global_id]["members"]
+        } == {
+            "qq_main": "u100",
+            "feishu_main": "f400",
+            "tg_main": "t300",
+        }
+        assert len(groups[second_id]["members"]) == 2
+
+        missing = await client.delete("/admin/bindings/dc_main/d200")
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "binding_not_found"
+
+        entries = (await client.get("/audit")).json()["data"]["entries"]
+        adds = [entry for entry in entries if entry["event"] == "binding.add"]
+        assert len(adds) == 4
+        assert sum(entry["target"] == global_id for entry in adds) == 3
+        assert sum(entry["target"] == second_id for entry in adds) == 1
+        assert all(
+            entry["actor"] == "admin"
+            and entry["result"] == "ok"
+            and entry["user_agent"] == "BindingConsole/1.0"
+            for entry in adds
+        )
+        deletes = [entry for entry in entries if entry["event"] == "binding.delete"]
+        assert len(deletes) == 1
+        assert deletes[0]["target"] == "dc_main:d200"
+        assert deletes[0]["actor"] == "admin"
+        assert deletes[0]["result"] == "ok"
+        assert deletes[0]["user_agent"] == "BindingConsole/1.0"
+
+
+@pytest.mark.asyncio
+async def test_binding_api_rejects_invalid_requests(env):
+    env["dm"].drivers["dc_main"] = FakeDriver()
+    invalid_payloads = [
+        {},
+        {"source": {"instance_id": "qq_main", "platform_user_id": "u1"}},
+        {
+            "source": "bad",
+            "target": {"instance_id": "dc_main", "platform_user_id": "d2"},
+        },
+        {
+            "source": {"instance_id": "qq_main", "platform_user_id": "  "},
+            "target": {"instance_id": "dc_main", "platform_user_id": "d2"},
+        },
+        {
+            "source": {"instance_id": "qq_main", "platform_user_id": 123},
+            "target": {"instance_id": "dc_main", "platform_user_id": "d2"},
+        },
+        {
+            "source": {"instance_id": "qq_main"},
+            "target": {"instance_id": "dc_main", "platform_user_id": "d2"},
+        },
+        {
+            "source": {"instance_id": "missing", "platform_user_id": "u1"},
+            "target": {"instance_id": "dc_main", "platform_user_id": "d2"},
+        },
+        {
+            "source": {"instance_id": "qq_main", "platform_user_id": "u1"},
+            "target": {"instance_id": "missing", "platform_user_id": "d2"},
+        },
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        for payload in invalid_payloads:
+            response = await client.post("/admin/bindings", json=payload)
+            assert response.status_code == 400, (payload, response.text)
+            assert response.json()["error"]["code"] == "invalid_binding"
+
+        same_instance = await client.post(
+            "/admin/bindings",
+            json={
+                "source": {"instance_id": "qq_main", "platform_user_id": "u1"},
+                "target": {"instance_id": "qq_main", "platform_user_id": "u2"},
+            },
+        )
+        assert same_instance.status_code == 409
+        assert same_instance.json()["error"]["code"] == "binding_conflict"
+        assert "two different instances" in same_instance.json()["error"]["message"]
+
+        assert (await client.get("/bindings")).json()["data"]["bindings"] == []
+        entries = (await client.get("/audit")).json()["data"]["entries"]
+        assert not any(entry["event"] == "binding.add" for entry in entries)
+
+
+@pytest.mark.asyncio
 async def test_raw_config_validate_and_save_and_driver_upsert(env):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=env["app"]),
@@ -840,3 +1043,30 @@ async def test_multiformat_config_and_rules_roundtrip(
                 assert "# keep sibling comment" in rules_txt
     finally:
         unregister("fakedrv")
+
+
+@pytest.mark.asyncio
+async def test_add_binding_without_driver_manager(env):
+    app = build_admin_app(
+        version="0.4.0",
+        bridge=env["bridge"],
+        reload_engine=env["engine"],
+        driver_manager=None,
+        admin_enabled=True,
+        admin_user="admin",
+        admin_password="secret-pass",
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        response = await client.post(
+            "/admin/bindings",
+            json={
+                "source": {"instance_id": "qq_main", "platform_user_id": "u1"},
+                "target": {"instance_id": "dc_main", "platform_user_id": "u2"},
+            },
+        )
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "driver_manager_unavailable"

@@ -31,7 +31,7 @@ import { WallpaperBackdrop } from "@/components/layout/WallpaperBackdrop";
 import { DEFAULT_WALLPAPER_ITEM, TEMPLATE_WALLPAPER } from "@/config";
 import { ApiError } from "@/lib/api";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useAppSettings, validWallpaperUrl, readLegacyWallpapers } from "@/context/app-settings";
+import { useAppSettings, validWallpaperUrl } from "@/context/app-settings";
 import { useI18n, type TranslateFn } from "@/context/i18n-context";
 import { cn } from "@/lib/utils";
 import type { AuthWallpapersConfig, WallpaperItem } from "@/types";
@@ -59,8 +59,6 @@ function readFileAsDataUrl(file: File, errMsg: string): Promise<string> {
 
 export function WallpaperSettingsPanel() {
   const { wallpapers, status, reloadWallpapers, saveWallpapers } = useAppSettings();
-  const [legacy, setLegacy] = useState(readLegacyWallpapers);
-  const [imported, setImported] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const { t } = useI18n();
@@ -75,7 +73,6 @@ export function WallpaperSettingsPanel() {
 
   useEffect(() => {
     setConflict(false);
-    setImported(false);
     setConfig(wallpapers);
     setIntervalText(String(wallpapers.intervalSeconds));
     setPreviewIndex(0);
@@ -170,14 +167,6 @@ export function WallpaperSettingsPanel() {
     setSaving(true);
     try {
       await saveWallpapers(reset ? null : { ...config, intervalSeconds: clampInterval(intervalText) });
-      if (imported && !reset) {
-        try {
-          localStorage.removeItem("nb-wallpapers");
-        } catch {
-          /* The published copy is independent. */
-        }
-        setLegacy(null);
-      }
       toast.success(t(reset ? "wp.restored" : "wp.saved"));
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setConflict(true);
@@ -349,21 +338,6 @@ export function WallpaperSettingsPanel() {
             </div>
           </div>
 
-          {legacy && !imported && (
-            <Button
-              variant="outline"
-              disabled={saving || uploading}
-              onClick={() => {
-                setConfig(legacy);
-                setIntervalText(String(legacy.intervalSeconds));
-                setPreviewIndex(0);
-                setImported(true);
-                toast.info(t("wp.imported"));
-              }}
-            >
-              {t("wp.import")}
-            </Button>
-          )}
           <form
             onSubmit={handleAddUrl}
             className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3"

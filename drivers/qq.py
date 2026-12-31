@@ -36,7 +36,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import HTMLResponse, Response
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 import services.logger as log
 from drivers import BaseDriver, DriverMeta, channel_field
@@ -229,10 +229,27 @@ def _load_face_gif(face_id_raw) -> bytes | None:
 
 
 class QqChannel(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "oneOf": [
+                {"required": ["group_id"], "label": {"zh": "群聊", "en": "Group"}},
+                {"required": ["user_id"], "label": {"zh": "私聊", "en": "Private"}},
+            ]
+        }
+    )
     group_id: str | None = channel_field("群号", "Group ID", "123456789", default=None)
     user_id: str | None = channel_field(
         "私聊 QQ 号", "User ID (DM)", "987654321", default=None
     )
+
+    @model_validator(mode="after")
+    def validate_target(self) -> QqChannel:
+        if (
+            self.model_fields_set not in ({"group_id"}, {"user_id"})
+            or not (self.group_id or self.user_id or "").strip()
+        ):
+            raise ValueError("Provide exactly one of group_id or user_id")
+        return self
 
 
 class QqDriver(BaseDriver[QqConfig]):

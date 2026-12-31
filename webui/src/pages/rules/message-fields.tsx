@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/popover";
 import { useI18n } from "@/context/i18n-context";
 import { RULE_TEMPLATE_VARS } from "@/lib/docs-catalog";
-import { splitValues, type RuleDraft, type UpdateDraft } from "./draft";
+import { joinValues, splitValues, type RuleDraft, type UpdateDraft } from "./draft";
 import { MessagePreview } from "./message-preview";
 
 type FormProps = { draft: RuleDraft; update: UpdateDraft };
@@ -63,7 +63,7 @@ export function MatchFields({ draft, update }: FormProps) {
                         aria-label={`${t("delete")}: ${value}`}
                         className="rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() =>
-                          update({ [key]: values.filter((_, i) => index !== i).join(", ") })
+                          update({ [key]: joinValues(values.filter((_, i) => index !== i)) })
                         }
                       >
                         <XIcon className="size-3" />

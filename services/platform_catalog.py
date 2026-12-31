@@ -52,7 +52,7 @@ def resolve_driver(platform: str) -> tuple[type[BaseModel], type] | None:
         import_module(f"drivers.{platform}")
     except Exception:
         # Import-time errors (including missing native libraries) are driver-local.
-        logger.opt(exception=True).debug(f"Could not load driver: {platform}")
+        logger.opt(exception=True).warning(f"Could not load driver: {platform}")
         return None
     return get_driver(platform)
 
@@ -64,7 +64,7 @@ def _schema(model: type[BaseModel] | None) -> dict[str, Any] | None:
         return model.model_json_schema()
     except Exception:
         # A plugin may use types without a JSON Schema representation.
-        logger.opt(exception=True).debug(f"Could not generate schema for {model}")
+        logger.opt(exception=True).warning(f"Could not generate schema for {model}")
         return None
 
 
@@ -80,10 +80,23 @@ def _localized(translations: dict[str, str] | None, fallback: str) -> dict[str, 
 def _channel_fields(model: type[BaseModel] | None) -> list[dict[str, Any]]:
     schema = _schema(model) or {}
     required = set(schema.get("required", []))
+    choices = {
+        branch["required"][0]: _localized(branch["label"], branch["required"][0])
+        for branch in schema.get("oneOf", [])
+        if branch.get("label") and len(branch.get("required", [])) == 1
+    }
     fields = []
     for key, prop in schema.get("properties", {}).items():
         label = _localized(prop.get("label"), prop.get("title") or key)
         examples = prop.get("examples") or []
+        options = prop.get("enum")
+        extra = {}
+        if key in choices:
+            extra["choice"] = choices[key]
+        if options and all(isinstance(value, str) and value for value in options):
+            extra["enum"] = options
+            if prop.get("default") in options:
+                extra["default"] = prop["default"]
         fields.append(
             {
                 "key": key,
@@ -92,6 +105,7 @@ def _channel_fields(model: type[BaseModel] | None) -> list[dict[str, Any]]:
                 "label_en": label["en"],
                 "placeholder": str(examples[0]) if examples else "",
                 "required": key in required,
+                **extra,
             }
         )
     return fields

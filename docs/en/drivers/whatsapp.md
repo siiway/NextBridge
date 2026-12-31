@@ -5,9 +5,10 @@ The WhatsApp driver uses [neonize](https://github.com/krypton-byte/neonize) — 
 ## Setup
 
 1. Add a WhatsApp instance to your `config.json` (see below).
-2. Start NextBridge. On first run, a QR code is printed to the terminal.
-3. Open WhatsApp on your phone → **Linked Devices** → **Link a Device**, then scan the QR code.
-4. Auth state is saved to the `storage_dir` SQLite file; you won't need to scan again unless you log out.
+2. Make sure the `neonize` Python package and the system libraries listed under [System Requirements](#system-requirements) are installed.
+3. Start NextBridge. On first run, a QR code is printed to the terminal.
+4. Open WhatsApp on your phone → **Linked Devices** → **Link a Device**, then scan the QR code.
+5. Auth state is saved to the `storage_dir` SQLite file; you won't need to scan again unless you log out.
 
 ## System Requirements
 
@@ -67,10 +68,12 @@ Use under `channels` or `from`/`to` in `rules.json`:
 | WhatsApp type | Attachment type | Notes |
 |---|---|---|
 | Text | — | Plain conversation or extended text (reply, link preview) |
-| Image | `image` | Caption becomes message text |
-| Video | `video` | Caption becomes message text |
-| Voice / Audio | `voice` | Text set to `[Voice Message]` |
-| Document | `file` | Caption becomes message text; filename preserved |
+| Image | `image` | Caption becomes message text; media bytes are not downloaded |
+| Video | `video` | Caption becomes message text; media bytes are not downloaded |
+| Voice / Audio | `voice` | Text set to `[Voice Message]`; media bytes are not downloaded |
+| Document | `file` | Caption becomes message text; filename preserved; media bytes are not downloaded |
+
+Attachments received from WhatsApp carry a filename only (no URL or bytes), so bridged copies appear as `[Type: filename]` text on the target platform.
 
 ## Sending
 

@@ -266,6 +266,7 @@ class HttpServerManager:
             port=self.port,
             log_level=self.log_level,
             root_path=self.root_path,
+            proxy_headers=False,
             access_log=False,
             log_config=None,
         )

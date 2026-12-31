@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { api, ApiError } from "@/lib/api";
+import { hotPatch, readHot, type HotValues } from "./hot-config";
 
 const configErrorMessages: Record<string, string> = {
   config_permission_denied: "configDenied",
@@ -13,7 +14,8 @@ const configErrorMessages: Record<string, string> = {
 };
 
 interface HotDraft {
-  values: Record<string, string | boolean>;
+  values: HotValues;
+  original: HotValues;
   sha: string | null;
 }
 
@@ -21,18 +23,6 @@ interface RawFeedback {
   kind: "success" | "warning" | "destructive";
   message: string;
   restartKeys?: string[];
-}
-
-function readHot(config: Record<string, unknown>): HotDraft["values"] {
-  const global = (config.global ?? {}) as Record<string, unknown>;
-  return {
-    command_prefix: String(global.command_prefix ?? "nb"),
-    send_timeout: String(global.send_timeout ?? 2),
-    strict_echo_match: Boolean(global.strict_echo_match),
-    fuzzy_mention_match: Boolean(global.fuzzy_mention_match),
-    mention_notify_control: global.mention_notify_control !== false,
-    sanitize_nickname: global.sanitize_nickname !== false,
-  };
 }
 
 export function useConfiguration() {
@@ -43,7 +33,8 @@ export function useConfiguration() {
   const [file, setFile] = useState<Awaited<ReturnType<typeof api.getRawConfig>> | null>(null);
   const [content, setContent] = useState("");
   const [feedback, setFeedback] = useState<RawFeedback | null>(null);
-  const hot = draft ?? { values: readHot(data.config), sha: data.configSha };
+  const original = readHot(data.config);
+  const hot = draft ?? { values: original, original, sha: data.configSha };
   const rawDirty = file !== null && content !== file.content;
   const dirty = Boolean(draft) || rawDirty;
 
@@ -62,8 +53,7 @@ export function useConfiguration() {
     setDraft((previous) => {
       const base = previous ?? hot;
       const values = { ...base.values, [key]: value };
-      const current = readHot(data.config);
-      if (Object.keys(current).every((name) => current[name] === values[name])) return null;
+      if (Object.keys(values).every((name) => base.original[name] === values[name])) return null;
       return { ...base, values };
     });
   }
@@ -72,14 +62,7 @@ export function useConfiguration() {
     if (pending) return;
     setPending("hot");
     try {
-      await api.patchConfig(
-        {
-          ...hot.values,
-          command_prefix: String(hot.values.command_prefix).trim() || "nb",
-          send_timeout: Number(hot.values.send_timeout) || 2,
-        },
-        { expectedSha: hot.sha },
-      );
+      await api.patchConfig(hotPatch(hot.original, hot.values), { expectedSha: hot.sha });
       // Never rebase a full-file edit on a revision it was not written against.
       if (!rawDirty) {
         setFile(null);

@@ -33,7 +33,7 @@ import { parseConfig, stringifyConfig, type ConfigFormat } from "@/lib/config-fo
 import type { DriverStatus, PlatformInfo, RuleObject } from "@/lib/types";
 import { RoutingFields } from "@/pages/rules/channel-fields";
 import { MatchFields, MessageFields } from "@/pages/rules/message-fields";
-import { duplicateKey, fromDraft, toDraft, type UpdateDraft } from "@/pages/rules/draft";
+import { duplicateKey, fromDraft, invalidChannel, toDraft, type UpdateDraft } from "@/pages/rules/draft";
 
 interface EditorProps {
   open: boolean;
@@ -144,6 +144,12 @@ function EditorBody({
   }
 
   function readForm() {
+    const invalid = invalidChannel(draft, catalog);
+    if (invalid) {
+      setSection("routing");
+      setError(lang === "zh" ? `频道字段无效：${invalid}` : `Invalid channel field: ${invalid}`);
+      return null;
+    }
     const key = duplicateKey(draft);
     if (!key) return fromDraft(draft);
     setSection("routing");

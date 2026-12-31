@@ -4,7 +4,7 @@ from collections.abc import Callable
 from unittest.mock import Mock
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from drivers import DriverCapability, DriverMeta, registry
 from services import platform_catalog
@@ -55,11 +55,35 @@ def test_builtin_metadata_and_legacy_fields():
         for field in catalog["qq"]["channel_fields"]
     ] == [("group_id", False, "123456789"), ("user_id", False, "987654321")]
     assert catalog["teams"]["channel_fields"][0]["required"]
-    assert not catalog["teams"]["channel_fields"][1]["required"]
+    assert catalog["teams"]["channel_fields"][1]["required"]
     server, channel, webhook = catalog["discord"]["channel_fields"]
     assert server["required"] and channel["required"]
     assert webhook["key"] == "webhook_url" and not webhook["required"]
     assert webhook["label"] == {"zh": "频道 Webhook URL", "en": "Channel Webhook URL"}
+
+
+def test_channel_choices_match_driver_validation():
+    from drivers.qq import QqChannel
+    from drivers.yunhu import YunhuChannel
+
+    catalog = {item["platform"]: item for item in get_platform_catalog()}
+    group, private = catalog["qq"]["channel_fields"]
+    assert group["choice"] == {"zh": "群聊", "en": "Group"}
+    assert private["choice"] == {"zh": "私聊", "en": "Private"}
+    for key in ("group_id", "user_id"):
+        address = {key: "123"}
+        assert (
+            QqChannel.model_validate(address).model_dump(exclude_none=True) == address
+        )
+    for invalid in ({}, {"group_id": " "}, {"group_id": "123", "user_id": "456"}):
+        with pytest.raises(ValidationError):
+            QqChannel.model_validate(invalid)
+
+    _, kind = catalog["yunhu"]["channel_fields"]
+    assert kind["enum"] == ["group", "user"]
+    assert kind["default"] == YunhuChannel(chat_id="123").chat_type == "group"
+    with pytest.raises(ValidationError):
+        YunhuChannel.model_validate({"chat_id": "123", "chat_type": "private"})
 
 
 def test_registered_plugins_override_builtins_and_supply_schemas(monkeypatch):
@@ -116,10 +140,15 @@ def test_failed_import_does_not_hide_other_drivers(monkeypatch, failure):
         registry.register("ok", PluginConfig, PluginDriver)
 
     importer = Mock(side_effect=load)
+    logger = Mock()
+    monkeypatch.setattr(platform_catalog, "logger", logger)
     monkeypatch.setattr(platform_catalog, "import_module", importer)
     assert not any(item["loaded"] for item in get_platform_catalog(discover=False))
     importer.assert_not_called()
     bad, ok = get_platform_catalog()
+    logger.opt.return_value.warning.assert_called_once_with(
+        "Could not load driver: bad"
+    )
     assert not bad["loaded"] and bad["config_schema"] is None
     assert ok["loaded"] and ok["config_schema"] == PluginConfig.model_json_schema()
 

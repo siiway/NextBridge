@@ -22,11 +22,33 @@ export type RuleDraft = Record<ChannelGroup, ChannelRow[]> & {
 
 export type UpdateDraft = (patch: Partial<RuleDraft>) => void;
 
-export function defaultFields(id: string, { drivers, platforms }: Catalog) {
+export function defaultFields(id: string, { drivers, platforms }: Catalog, fields: ChannelField[] = []) {
   const info = platforms.find((item) => item.platform === drivers[id]?.platform);
-  return info?.channel_fields.length
-    ? info.channel_fields.filter((f, i) => f.required || i === 0).map((f) => ({ key: f.key, value: "" }))
-    : [{ key: "chat_id", value: "" }];
+  const hints = info?.channel_fields ?? [];
+  const choices = hints.filter((hint) => hint.choice);
+  const selected =
+    choices.find((hint) => fields.some((field) => field.key === hint.key && field.value.trim())) ??
+    choices[0];
+  const visible = hints.filter((hint) => !hint.choice || hint === selected);
+  const defaults = visible.filter(
+    (hint, index) => hint.required || hint.choice || hint.default || index === 0,
+  );
+  if (!fields.length) {
+    return defaults.length
+      ? defaults.map(({ key, default: value = "" }) => ({ key, value }))
+      : [{ key: "chat_id", value: "" }];
+  }
+  if (!selected && !hints.some((hint) => hint.default)) return fields;
+  return [
+    ...defaults.map(({ key, default: fallback }) => ({
+      key,
+      value: fields.find((field) => field.key === key)?.value || fallback || "",
+    })),
+    ...fields.filter(({ key }) => {
+      if (selected && key === "chat_type") return false;
+      return !choices.some((hint) => hint.key === key) && !defaults.some((hint) => hint.key === key);
+    }),
+  ];
 }
 
 let sequence = 0;
@@ -40,7 +62,7 @@ export function makeRow(
   return {
     uid: `channel-${++sequence}`,
     instanceId,
-    fields: fields.length ? fields : defaultFields(instanceId, catalog),
+    fields: defaultFields(instanceId, catalog, fields),
     msgOverride: msg && typeof msg === "object" ? { ...msg } : {},
   };
 }
@@ -60,18 +82,38 @@ export function toDraft(rule: RuleObject | null, catalog: Catalog): RuleDraft {
     channels: rows("channels"),
     from: rows("from"),
     to: rows("to"),
-    keywords: (rule?.match?.keywords ?? []).join(", "),
-    include: (rule?.match?.users?.include ?? []).join(", "),
-    exclude: (rule?.match?.users?.exclude ?? []).join(", "),
-    msg: { ...rule?.msg, msg_format: String(rule?.msg?.msg_format ?? "{user} ({platform}): {msg}") },
+    keywords: joinValues(rule?.match?.keywords),
+    include: joinValues(rule?.match?.users?.include),
+    exclude: joinValues(rule?.match?.users?.exclude),
+    msg: rule ? { ...rule.msg } : { msg_format: "{user} ({platform}): {msg}" },
   };
 }
 
-export const splitValues = (text: string) =>
-  text
-    .split(",")
-    .map((value) => value.trim())
+export function invalidChannel(draft: RuleDraft, { drivers, platforms }: Catalog) {
+  const rows = draft.type === "connect" ? draft.channels : [...draft.from, ...draft.to];
+  for (const { instanceId, fields } of rows) {
+    const hints = platforms.find((item) => item.platform === drivers[instanceId]?.platform)?.channel_fields;
+    if (!hints?.some((hint) => hint.choice || hint.enum)) continue;
+    for (const hint of hints) {
+      const field = fields.find(({ key }) => key === hint.key);
+      if (!field && !hint.required) continue;
+      if (!field?.value.trim() || (hint.enum && !hint.enum.includes(field.value))) {
+        return `${instanceId}: ${hint.key}`;
+      }
+    }
+  }
+}
+
+export function joinValues(values: string[] = []) {
+  return values.map((value) => String(value).replace(/[\\,]/g, "\\$&")).join(", ");
+}
+
+export function splitValues(text: string, original?: string[]) {
+  if (original && text === joinValues(original)) return original;
+  return (text.match(/(?:\\[\\,]|[^,])+/g) ?? [])
+    .map((value) => value.trim().replace(/\\([\\,])/g, "$1"))
     .filter(Boolean);
+}
 
 // Converting the form to a map must never silently overwrite a second instance or field.
 export function duplicateKey(draft: RuleDraft) {
@@ -136,10 +178,10 @@ export function fromDraft(draft: RuleDraft): RuleObject {
     out.from = channelMap(draft.from);
     out.to = channelMap(draft.to);
   }
-  const keywords = splitValues(draft.keywords);
-  const include = splitValues(draft.include);
-  const exclude = splitValues(draft.exclude);
   const match = { ...draft.original.match };
+  const keywords = splitValues(draft.keywords, match.keywords);
+  const include = splitValues(draft.include, match.users?.include);
+  const exclude = splitValues(draft.exclude, match.users?.exclude);
   if (keywords.length) match.keywords = keywords;
   else delete match.keywords;
   if (include.length || exclude.length) match.users = { ...match.users, include, exclude };

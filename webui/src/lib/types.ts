@@ -80,6 +80,9 @@ export interface PluginStatus {
 }
 
 export interface ChannelFieldHint {
+  choice?: Record<Lang, string>;
+  enum?: string[];
+  default?: string;
   key: string;
   label: Record<Lang, string>;
   placeholder: string;

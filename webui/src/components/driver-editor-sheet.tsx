@@ -139,7 +139,7 @@ function EditorSession({
     if (!draft) return;
     setSaving(true);
     try {
-      await api.upsertDriver(selected, id.trim(), draft, { expectedSha: configSha });
+      await api.upsertDriver(selected, id.trim(), draft, { expectedSha: configSha, createOnly: isNew });
       toast.success(t("driverSaved"));
       await onSaved();
       onOpenChange(false);

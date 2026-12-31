@@ -249,6 +249,7 @@ Several drivers (DingTalk, Feishu, VoceChat, Yunhu, etc.) receive messages via H
 |---|---|---|---|
 | `http.host` | No | `"0.0.0.0"` | Host/IP for the shared HTTP server |
 | `http.port` | No | `9080` | Port for the shared HTTP server |
+| `http.client_ip_header` | No | `null` | Client IP header for audit logs and login rate limits. By default use the ASGI peer address. Set e.g. `X-Real-IP` only if a trusted reverse proxy overwrites it. For comma-separated lists the first address is used. |
 | `http.root_path` | No | `""` | ASGI `root_path`, useful behind path-prefixed reverse proxies |
 | `http.log_level` | No | `"info"` | Uvicorn log level (`critical`, `error`, `warning`, `info`, `debug`) |
 | `http.enable` | No | `"unset"` | HTTP server startup mode. `"unset"`: auto start when a driver mounts a sub-app or when the Admin API/WebUI is enabled. `"true"`: always start. `"false"`: never start. |
@@ -294,12 +295,16 @@ External drivers may supply translated platform names via `DriverMeta.names` and
 from pydantic import BaseModel
 from drivers import DriverMeta, channel_field
 
+
 class Room(BaseModel):
     room_id: str = channel_field("房间 ID", "Room ID", "abc")
     thread: str | None = channel_field("话题", "Thread", "123", default=None)
 
+
 class DemoDriver:
-    meta = DriverMeta(platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room)
+    meta = DriverMeta(
+        platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room
+    )
     # ...
 ```
 

@@ -21,6 +21,7 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/context/i18n-context";
@@ -67,6 +68,8 @@ function ChannelFields({
   const platformName = drivers[row.instanceId]?.platform ?? "";
   const platformInfo = platforms.find((p) => p.platform === platformName);
   const platformDoc = getPlatformDoc(platformName);
+  const choices = platformInfo?.channel_fields.filter((hint) => hint.choice) ?? [];
+  const isStructured = choices.length > 0 || platformInfo?.channel_fields.some((hint) => hint.enum);
 
   const keyOptions = React.useMemo<SmartComboOption[]>(() => {
     return (platformInfo?.channel_fields ?? []).map((field) => ({
@@ -116,32 +119,67 @@ function ChannelFields({
         return (
           <Field key={index} className="gap-1.5">
             <div className="grid gap-2 sm:grid-cols-[11rem_1fr]">
-              <SmartCombobox
-                options={keyOptions}
-                value={field.key}
-                allowCustom
-                customLabelPrefix={t("useCustomKey")}
-                placeholder={t("pickFieldKey")}
-                emptyText={t("commandEmpty")}
-                ariaLabel={t("simChannelKey")}
-                onValueChange={(key) => updateField(index, { key })}
-              />
-              <div className="flex min-w-0 items-center gap-1">
-                <Input
-                  aria-label={field.key || t("simChannelVal")}
-                  value={field.value}
-                  placeholder={hint?.placeholder || field.key || t("simChannelVal")}
-                  onChange={(event) => updateField(index, { value: event.target.value })}
+              {hint?.choice ? (
+                <Select value={field.key} onValueChange={(key) => updateField(index, { key, value: "" })}>
+                  <SelectTrigger aria-label={lang === "zh" ? "聊天类型" : "Chat Type"} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {choices.map((option) => (
+                      <SelectItem key={option.key} value={option.key}>
+                        {option.choice?.[lang]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : isStructured ? (
+                <FieldLabel htmlFor={`${row.uid}-${index}`}>{hint?.label[lang] ?? field.key}</FieldLabel>
+              ) : (
+                <SmartCombobox
+                  options={keyOptions}
+                  value={field.key}
+                  allowCustom
+                  customLabelPrefix={t("useCustomKey")}
+                  placeholder={t("pickFieldKey")}
+                  emptyText={t("commandEmpty")}
+                  ariaLabel={t("simChannelKey")}
+                  onValueChange={(key) => updateField(index, { key })}
                 />
-                {row.fields.length > 1 && (
+              )}
+              <div className="flex min-w-0 items-center gap-1">
+                {hint?.enum ? (
+                  <Select value={field.value} onValueChange={(value) => updateField(index, { value })}>
+                    <SelectTrigger id={`${row.uid}-${index}`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {hint.enum.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {value}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id={`${row.uid}-${index}`}
+                    aria-label={hint?.label[lang] || field.key || t("simChannelVal")}
+                    value={field.value}
+                    placeholder={
+                      hint?.choice
+                        ? `${hint.label[lang]} (${field.key})`
+                        : hint?.placeholder || field.key || t("simChannelVal")
+                    }
+                    onChange={(event) => updateField(index, { value: event.target.value })}
+                  />
+                )}
+                {row.fields.length > 1 && (!isStructured || !hint) && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     aria-label={`${t("delete")}: ${field.key}`}
-                    onClick={() =>
-                      onChange({ ...row, fields: row.fields.filter((_, i) => i !== index) })
-                    }
+                    onClick={() => onChange({ ...row, fields: row.fields.filter((_, i) => i !== index) })}
                   >
                     <XIcon />
                   </Button>
@@ -153,15 +191,17 @@ function ChannelFields({
         );
       })}
       <div className="flex flex-wrap items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onChange({ ...row, fields: [...row.fields, { key: "", value: "" }] })}
-        >
-          <PlusIcon data-icon="inline-start" />
-          {t("addField")}
-        </Button>
+        {!isStructured && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onChange({ ...row, fields: [...row.fields, { key: "", value: "" }] })}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {t("addField")}
+          </Button>
+        )}
         {allowOverride && (
           <Button
             type="button"

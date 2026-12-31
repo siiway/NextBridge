@@ -110,7 +110,8 @@ global:
 |---|---|---|
 | `PUT` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | 新增或更新驱动实例配置（密钥字段传 `***` 时保留原值），保存后自动重载驱动 |
 | `DELETE` | `/_nextbridge/admin/drivers/{platform}/{instance_id}` | 删除驱动实例配置并自动停止运行 |
-| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | 解除指定跨平台账号绑定 |
+| `POST` | `/_nextbridge/admin/bindings` | 请求体中的 `source` 和 `target` 各含字符串 `instance_id` 和 `platform_user_id`。选择不同实例的两个账号新建绑定，或将未绑定账号加入已有组。成功返回 `data.global_user_id`，绑定冲突返回 `409`。 |
+| `DELETE` | `/_nextbridge/admin/bindings/{instance_id}/{platform_user_id}` | 仅解除指定账号的绑定，保留组内其他成员 |
 
 ## 插件
 

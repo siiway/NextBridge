@@ -62,8 +62,8 @@ _SCOPE = "https://api.botframework.com/.default"
 
 class TeamsChannel(BaseModel):
     conversation_id: str = channel_field("会话 ID", "Conversation ID", "19:xxx@thread")
-    service_url: str | None = channel_field(
-        "服务地址", "Service URL", "https://smba.trafficmanager.net/apis/", default=None
+    service_url: str = channel_field(
+        "服务地址", "Service URL", "https://smba.trafficmanager.net/amer/"
     )
 
 

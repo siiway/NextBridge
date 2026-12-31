@@ -674,7 +674,51 @@ def build_admin_app(
                 break
         return _ok({"bindings": groups, "total": len(groups)})
 
-    @app.delete("/admin/bindings/{instance_id}/{platform_user_id}")
+    @app.post("/admin/bindings")
+    async def _add_binding(
+        request: Request,
+        body: dict = Body(...),
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        from services.db import msg_db
+
+        def account(key: str) -> tuple[str, str]:
+            member = body.get(key)
+            if not isinstance(member, dict):
+                raise AdminError("Missing account", code="invalid_binding")
+            instance = member.get("instance_id")
+            user = member.get("platform_user_id")
+            if (
+                not isinstance(instance, str)
+                or not isinstance(user, str)
+                or not user.strip()
+            ):
+                raise AdminError("Invalid account", code="invalid_binding")
+            if driver_manager is None:
+                raise AdminError(
+                    "Driver manager unavailable",
+                    status=503,
+                    code="driver_manager_unavailable",
+                )
+            if instance not in driver_manager.drivers:
+                raise AdminError("Unknown instance", code="invalid_binding")
+            return instance, user.strip()
+
+        source, target = account("source"), account("target")
+        try:
+            global_id = msg_db().add_user_binding(source, target)
+        except ValueError as exc:
+            raise AdminError(str(exc), status=409, code="binding_conflict") from exc
+        except Exception as exc:
+            raise AdminError(
+                "Database unavailable", status=503, code="db_unavailable"
+            ) from exc
+        audit.record(
+            "binding.add", actor=actor, request=request, target=global_id, result="ok"
+        )
+        return _ok({"global_user_id": global_id})
+
+    @app.delete("/admin/bindings/{instance_id}/{platform_user_id:path}")
     async def _delete_binding(
         request: Request,
         instance_id: str,
@@ -684,7 +728,9 @@ def build_admin_app(
         try:
             from services.db import msg_db
 
-            removed = msg_db().remove_user_binding(instance_id, platform_user_id)
+            removed = msg_db().remove_user_binding(
+                instance_id, platform_user_id, instance_id
+            )
         except Exception as exc:
             raise AdminError(
                 f"Database unavailable: {exc}",
@@ -1236,6 +1282,7 @@ def build_admin_app(
         platform: str,
         instance_id: str,
         body: dict = Body(...),
+        create_only: bool = False,
         expected_sha256: str | None = None,
         force: bool = False,
         actor: str = Depends(_require_auth),
@@ -1261,6 +1308,15 @@ def build_admin_app(
                 _extract_expected_sha(request, expected_sha256),
                 force,
             )
+            for name, section in full_raw.items():
+                if name == "global" or (name == platform and not create_only):
+                    continue
+                if isinstance(section, dict) and clean_id in section:
+                    raise AdminError(
+                        f"Instance ID already exists on {name}: {clean_id}",
+                        status=409,
+                        code="duplicate_instance_id",
+                    )
             platform_section = full_raw.get(platform)
             existing_inst = (
                 dict(platform_section.get(clean_id, {}))
