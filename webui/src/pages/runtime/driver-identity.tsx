@@ -92,7 +92,7 @@ export function PlatformGuide({
       type="single"
       collapsible
       defaultValue={expanded ? "guide" : undefined}
-      className="rounded-lg border px-3"
+      className="rounded-lg border px-3 shadow-sm"
     >
       <AccordionItem value="guide">
         <AccordionTrigger>

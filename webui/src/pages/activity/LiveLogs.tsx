@@ -50,7 +50,9 @@ const LogRow = memo(function LogRow({
         <LevelBadge entry={entry} label={level} />
       </TableCell>
       <TableCell className="hidden truncate font-mono text-xs lg:table-cell">
-        {moduleName(entry)}
+        <span className="block truncate" title={moduleName(entry)}>
+          {moduleName(entry)}
+        </span>
       </TableCell>
       <TableCell>
         <span className="block truncate font-mono text-xs text-muted-foreground lg:hidden">
@@ -103,7 +105,7 @@ function LogTable({ rows, paused }: { rows: LogEntry[]; paused: boolean }) {
             <TableRow>
               <TableHead className="w-20">{t("colTime")}</TableHead>
               <TableHead className="hidden w-24 sm:table-cell">{level}</TableHead>
-              <TableHead className="hidden w-1/4 lg:table-cell">{t("sourceLabel")}</TableHead>
+              <TableHead className="hidden w-28 lg:table-cell">{t("sourceLabel")}</TableHead>
               <TableHead>{message}</TableHead>
               <TableHead className="w-11">
                 <span className="sr-only">{t("colDetail")}</span>

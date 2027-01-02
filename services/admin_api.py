@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import mimetypes
@@ -207,6 +208,26 @@ def _write_structured(data: dict, path: Path, *, backup: bool = True) -> None:
         config_io.dump_yaml_roundtrip(data, path, backup=backup)
     else:
         config_io.save_config(data, path, backup=backup)
+
+
+def _merge_global_patch(
+    existing: Any, incoming: dict[str, Any], path: str = ""
+) -> None:
+    """Deep-merge *incoming* into *existing*, preserving masked secrets."""
+    for key, value in incoming.items():
+        lowered = str(key).lower()
+        if (
+            any(hint in lowered for hint in _SENSITIVE_KEY_HINTS)
+            and value in ("", "***")
+            and isinstance(existing, dict)
+            and key in existing
+        ):
+            continue
+        child_path = f"{path}.{key}" if path else str(key)
+        if isinstance(value, dict) and isinstance(existing.get(key), dict):
+            _merge_global_patch(existing[key], value, child_path)
+        else:
+            existing[key] = value
 
 
 def _status_for_reload(code: str) -> int:
@@ -829,6 +850,173 @@ def build_admin_app(
                 "path": str(engine.config_path),
                 "format": config_format_for_path(engine.config_path),
                 "sha256": config_io.file_sha256(engine.config_path),
+            }
+        )
+
+    # ------------------------------------------------------------------
+    # Raw rules file editor
+    # ------------------------------------------------------------------
+    def _rules_path() -> Path:
+        path = config_io.find_rules(Path(get_data_path()))
+        if path is None:
+            raise AdminError(
+                "No rules file configured", status=404, code="rules_not_found"
+            )
+        return path
+
+    def _validated_rules_content(
+        content: Any, path: Path
+    ) -> tuple[str, dict[str, Any]]:
+        if not isinstance(content, str):
+            raise AdminError("'content' must be a string", code="invalid_body")
+        try:
+            parsed = parse_raw_config_text(content, path)
+        except (ValueError, yaml.YAMLError) as exc:
+            raise AdminError(
+                "Invalid rules syntax or unsupported format. Use JSON, YAML or TOML.",
+                code="rules_parse_error",
+            ) from exc
+        if not isinstance(parsed.get("rules", []), list):
+            raise AdminError(
+                "Rules file 'rules' must be an array",
+                code="invalid_rules_file",
+            )
+        try:
+            _engine().parse_rules(parsed)
+        except ReloadError as exc:
+            raise AdminError(
+                "Rules validation failed", code=exc.code, details=exc.details
+            ) from exc
+        return content, parsed
+
+    @app.get("/admin/rules/raw")
+    async def _get_rules_raw(_actor: str = Depends(_require_auth)) -> JSONResponse:
+        path = _rules_path()
+        try:
+            payload = path.read_bytes()
+            content = payload.decode("utf-8")
+        except OSError as exc:
+            raise _config_io_error(exc) from exc
+        except UnicodeDecodeError as exc:
+            raise AdminError(
+                "Rules file must be UTF-8", code="rules_encoding_error"
+            ) from exc
+        return _ok(
+            {
+                "content": content,
+                "format": config_format_for_path(path, content),
+                "path": str(path),
+                # Hash exactly what was returned, even if the file changes mid-request.
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+        )
+
+    @app.post("/admin/rules/validate")
+    async def _validate_rules_raw(
+        body: dict = Body(...),
+        _actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        path = _rules_path()
+        _, parsed = _validated_rules_content(body.get("content"), path)
+        rules = _engine().parse_rules(parsed)
+        return _ok({"valid": True, "rules": len(rules)})
+
+    @app.put("/admin/rules/raw")
+    async def _put_rules_raw(
+        request: Request,
+        body: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        engine = _engine()
+        path = _rules_path()
+        content, parsed = _validated_rules_content(body.get("content"), path)
+        async with engine.lock:
+            _conflict_guard(
+                path, _extract_expected_sha(request, expected_sha256), force
+            )
+            rules = engine.parse_rules(parsed)
+            payload = content.encode("utf-8")
+            try:
+                backup_path = config_io.backup_file(path)
+                config_io._atomic_write(path, payload)
+            except OSError as exc:
+                raise _config_io_error(exc) from exc
+            new_sha = hashlib.sha256(payload).hexdigest()
+            engine.apply_rules(rules)
+        audit.record(
+            "rules.raw_update",
+            actor=actor,
+            request=request,
+            after={"rules": len(rules)},
+            result="ok",
+        )
+        return _ok(
+            {
+                "saved": True,
+                "rules": len(rules),
+                "sha256": new_sha,
+                "backup": str(backup_path) if backup_path else None,
+            }
+        )
+
+    @app.put("/admin/config/global")
+    async def _put_config_global(
+        request: Request,
+        body: dict = Body(...),
+        expected_sha256: str | None = None,
+        force: bool = False,
+        actor: str = Depends(_require_auth),
+    ) -> JSONResponse:
+        engine = _engine()
+        incoming = body.get("global") if "global" in body else body
+        if not isinstance(incoming, dict):
+            raise AdminError("'global' must be an object", code="invalid_body")
+        async with engine.lock:
+            raw = _load_config_roundtrip(engine)
+            _conflict_guard(
+                engine.config_path,
+                _extract_expected_sha(request, expected_sha256),
+                force,
+            )
+            global_section = raw.get("global")
+            if not isinstance(global_section, dict):
+                global_section = {}
+                raw["global"] = global_section
+            old_global = copy.deepcopy(global_section)
+            _merge_global_patch(global_section, incoming)
+            _, errors = validate_full_config(raw)
+            if errors:
+                raise AdminError(
+                    "Configuration validation failed",
+                    code="invalid_config",
+                    details=errors,
+                )
+            restart_keys = diff_non_hot_global_keys(
+                {"global": old_global}, {"global": global_section}
+            )
+            backup_path = config_io.backup_file(engine.config_path)
+            _write_structured(raw, engine.config_path, backup=False)
+            engine.apply_config(raw)
+        before, after = audit.config_diff(
+            {"global": old_global}, {"global": global_section}
+        )
+        audit.record(
+            "config.global_update",
+            actor=actor,
+            request=request,
+            before=before,
+            after=after,
+            result="ok",
+        )
+        return _ok(
+            {
+                "updated": sorted(incoming),
+                "backup": str(backup_path) if backup_path else None,
+                "sha256": config_io.file_sha256(engine.config_path),
+                "restart_required": bool(restart_keys),
+                "restart_keys": restart_keys,
             }
         )
 

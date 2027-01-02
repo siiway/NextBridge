@@ -76,35 +76,36 @@ function ConfigReference() {
   );
 }
 
-function ReloadFile({ raw }: { raw: Configuration["raw"] }) {
-  const { t, lang } = useI18n();
+function ReloadFile({
+  dirty,
+  pending,
+  onReload,
+  discardText,
+}: {
+  dirty: boolean;
+  pending: boolean;
+  onReload: () => void;
+  discardText: string;
+}) {
+  const { t } = useI18n();
   const button = (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={Boolean(raw.pending)}
-      onClick={raw.dirty ? undefined : raw.load}
-    >
+    <Button variant="outline" size="sm" disabled={pending} onClick={dirty ? undefined : onReload}>
       <RefreshCwIcon data-icon="inline-start" />
       {t("refresh")}
     </Button>
   );
-  if (!raw.dirty) return button;
+  if (!dirty) return button;
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{button}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("reloadLatest")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {lang === "zh"
-              ? "重新读取完整配置文件会丢弃未保存的更改。"
-              : "Reloading the configuration file will discard your unsaved changes."}
-          </AlertDialogDescription>
+          <AlertDialogDescription>{discardText}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={raw.load}>
+          <AlertDialogAction variant="destructive" onClick={onReload}>
             {t("reloadLatest")}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -141,6 +142,7 @@ export function RawSettings({ raw }: { raw: Configuration["raw"] }) {
   const { t, lang } = useI18n();
   const { pending, file } = raw;
   const disabled = Boolean(pending) || !file?.sha256;
+  const heightKey = file?.path ?? "raw";
   return (
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,30%)]">
       <Card className="min-w-0" aria-busy={Boolean(pending)}>
@@ -149,7 +151,12 @@ export function RawSettings({ raw }: { raw: Configuration["raw"] }) {
             <CardTitle>{t("rawConfigTitle")}</CardTitle>
             {raw.dirty && <Badge variant="warning">{lang === "zh" ? "未保存" : "Unsaved"}</Badge>}
             <div className="ml-auto">
-              <ReloadFile raw={raw} />
+              <ReloadFile
+                dirty={raw.dirty}
+                pending={Boolean(pending)}
+                onReload={raw.load}
+                discardText={lang === "zh" ? "重新读取完整配置文件会丢弃未保存的更改。" : "Reloading the configuration file will discard your unsaved changes."}
+              />
             </div>
           </div>
           {file && (
@@ -163,12 +170,15 @@ export function RawSettings({ raw }: { raw: Configuration["raw"] }) {
           </Alert>
           {file ? (
             <CodeEditor
+              key={heightKey}
               value={raw.content}
               onChange={raw.edit}
               readOnly={Boolean(pending)}
               language={normalizeConfigFormat(file.format, file.path)}
               ariaLabel={t("rawConfigTitle")}
-              minHeight="min(45dvh, 420px)"
+              resizable
+              defaultHeight="min(50dvh, 520px)"
+              minHeight="min(32dvh, 320px)"
               maxHeight="min(58dvh, 680px)"
             />
           ) : (
@@ -190,7 +200,7 @@ export function RawSettings({ raw }: { raw: Configuration["raw"] }) {
             )}
             {t("validateOnly")}
           </Button>
-          <Button disabled={disabled} onClick={raw.save}>
+          <Button disabled={disabled} onClick={() => void raw.save()}>
             {pending === "save" ? (
               <Spinner data-icon="inline-start" />
             ) : (

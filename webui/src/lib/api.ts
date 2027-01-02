@@ -210,10 +210,56 @@ export const api = {
     );
   },
 
+  putGlobalConfig: (
+    global: Record<string, unknown>,
+    opts?: { expectedSha?: string | null; force?: boolean },
+  ) => {
+    const { qs, headers } = buildIfMatch(opts);
+    return request<{
+      updated: string[];
+      backup: string | null;
+      sha256: string | null;
+      restart_required: boolean;
+      restart_keys: string[];
+    }>(`/admin/config/global${qs}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ global }),
+    });
+  },
+
   getRawConfig: () =>
     request<{ content: string; format: string; path: string; sha256: string | null }>(
       "/admin/config/raw",
     ),
+
+  getRawRules: () =>
+    request<{ content: string; format: string; path: string; sha256: string | null }>(
+      "/admin/rules/raw",
+    ),
+
+  validateRawRules: (content: string) =>
+    request<{ valid: boolean; rules: number }>("/admin/rules/validate", {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+
+  putRawRules: (
+    content: string,
+    opts?: { expectedSha?: string | null; force?: boolean },
+  ) => {
+    const { qs, headers } = buildIfMatch(opts);
+    return request<{
+      saved: boolean;
+      rules: number;
+      sha256: string | null;
+      backup: string | null;
+    }>(`/admin/rules/raw${qs}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ content }),
+    });
+  },
 
   validateRawConfig: (content: string) =>
     request<{ valid: boolean; restart_keys: string[] }>("/admin/config/validate", {

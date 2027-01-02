@@ -9,6 +9,7 @@ import { AppSettingsProvider } from "@/context/app-settings";
 import { AuthProvider, useAuth } from "@/context/auth";
 import { I18nProvider, useI18n } from "@/context/i18n-context";
 import { ThemeProvider } from "@/context/theme-context";
+import { UnsavedChangesProvider, useUnsavedChanges } from "@/context/unsaved-changes";
 import { LoginPage } from "@/pages/Login";
 import { TopLoadingBar } from "@/components/layout/TopLoadingBar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -56,15 +57,18 @@ function ConsoleLayout() {
   const { t } = useI18n();
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
+  const unsaved = useUnsavedChanges();
   const activeNav = targetFor(pathname);
   const intent = state as EditorIntent | null;
   const go = React.useCallback<NavigateTarget>(
     (target, action) => {
       const path = pathFor(target);
-      if (path !== pathname || action)
+      if (path === pathname && !action) return;
+      unsaved.confirm(() => {
         navigate(path, { state: action ?? null, replace: pathname === path });
+      });
     },
-    [navigate, pathname],
+    [navigate, pathname, unsaved],
   );
   const clearIntent = React.useCallback(() => {
     if (state) navigate(pathname, { replace: true, state: null });
@@ -177,8 +181,6 @@ function PageToasterViewport() {
 function SessionRoutes() {
   const { user, checking } = useAuth();
   const { t } = useI18n();
-  const { pathname, state } = useLocation();
-  const navigate = useNavigate();
   if (checking)
     return (
       <div className="grid min-h-svh place-items-center">
@@ -188,11 +190,9 @@ function SessionRoutes() {
   if (!user) return <LoginPage />;
   return (
     <AppDataProvider>
-      {pathname === "/login" && state?.preview ? (
-        <LoginPage onBack={() => navigate(-1)} />
-      ) : (
+      <UnsavedChangesProvider>
         <ConsoleLayout />
-      )}
+      </UnsavedChangesProvider>
     </AppDataProvider>
   );
 }

@@ -59,7 +59,6 @@ export const SHARED_FIELD_DOCS: Record<string, FieldDoc> = {
       zh: "转发附件时允许下载/上传的最大字节数，超限则回退为链接文字",
       en: "Maximum attachment size in bytes; larger files fall back to URL text",
     },
-    defaultValue: "10485760 (10 MB)",
     example: "52428800",
   },
   listen_path: {

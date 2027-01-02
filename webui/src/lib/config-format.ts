@@ -105,7 +105,19 @@ export function parseConfig(
   try {
     let parsed: unknown;
     if (format === "yaml") {
-      parsed = yamlLoad(text);
+      try {
+        parsed = yamlLoad(text);
+      } catch (err) {
+        const commentOnly =
+          text
+            .split("\n")
+            .every((line) => {
+              const trimmed = line.trim();
+              return trimmed === "" || trimmed.startsWith("#");
+            });
+        if (!commentOnly) throw err;
+        parsed = {};
+      }
       if (parsed === undefined || parsed === null) {
         parsed = {};
       }

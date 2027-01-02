@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fromDraft, toDraft } from "../src/pages/rules/draft.ts";
 import { hotPatch, readHot } from "../src/pages/settings/hot-config.ts";
+import { getNestedValue, setNestedValue } from "../src/pages/settings/global-config.ts";
 
 const catalog = { drivers: {}, platforms: [] };
 const rule = { type: "connect", channels: { a: { chat_id: "1" }, b: { chat_id: "2" } } };
@@ -57,4 +58,14 @@ test("hot config follows backend boolean coercion and sends only changed fields"
   assert.equal(values.sanitize_nickname, false);
   assert.deepEqual(hotPatch(values, { ...values, command_prefix: " abc " }), { command_prefix: "abc" });
   assert.deepEqual(hotPatch(values, { ...values, send_timeout: "3" }), { send_timeout: 3 });
+});
+
+
+test("nested global helpers read and write dotted paths without mutating siblings", () => {
+  const source = { log: { level: "INFO" }, plugins: { admin: { enable: true } } };
+  assert.equal(getNestedValue(source, "log.level"), "INFO");
+  const next = structuredClone(source);
+  setNestedValue(next, "plugins.admin.password", "secret");
+  assert.deepEqual(next.plugins.admin, { enable: true, password: "secret" });
+  assert.equal(getNestedValue(next, "missing.path"), undefined);
 });

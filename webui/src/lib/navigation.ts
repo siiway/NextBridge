@@ -23,12 +23,12 @@ export const NAV_GROUPS: { labelKey: string; items: NavItem[] }[] = [
     labelKey: "groupWorkspace",
     items: [
       { id: "overview", labelKey: "navOverview", icon: LayoutDashboardIcon, mobilePin: true },
-      { id: "rules", labelKey: "navRules", icon: ArrowLeftRightIcon, mobilePin: true },
     ],
   },
   {
     labelKey: "groupRuntime",
     items: [
+      { id: "rules", labelKey: "navRules", icon: ArrowLeftRightIcon, mobilePin: true },
       { id: "runtime:drivers", labelKey: "tabDrivers", icon: CpuIcon, mobilePin: true },
       { id: "runtime:plugins", labelKey: "tabPlugins", icon: PuzzleIcon },
     ],

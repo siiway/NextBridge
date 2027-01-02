@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { LayoutGridIcon, XIcon } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { NavigationGroups } from "./NavigationGroups";
-import { SidebarRepoLink } from "./SidebarRepoLink";
+import { SidebarDocsLink, SidebarRepoLink } from "./SidebarRepoLink";
 import { pinnedItems, type NavigateTarget } from "@/lib/navigation";
 import { SidebarUserMenu } from "./SidebarUserMenu";
 import { Button } from "@/components/ui/button";
@@ -427,6 +427,7 @@ function MobileDock({ activeNav, onNavigateTarget }: NavigationProps) {
         <SidebarSeparator className="mx-0" />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
           <NavigationGroups activeNav={activeNav} />
+          <SidebarDocsLink onNavigate={() => setMenuOpen(false)} />
           <SidebarRepoLink onNavigate={() => setMenuOpen(false)} />
         </div>
         <SidebarSeparator className="mx-0" />

@@ -86,6 +86,9 @@ Rules are stored in the rules file (`rules.yaml` / `rules.json` / `rules.toml`),
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | Merge the body into the rule with this id |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | Delete the rule with this id |
 | `POST` | `/_nextbridge/admin/rules/test` | Dry-run routing simulator: returns matched rules and rendered previews without sending. Shares matching, target selection, echo filtering and formatting with live routing; commands, send middleware and dispatch are not executed. |
+| `GET` | `/_nextbridge/admin/rules/raw` | Read the raw on-disk rules file text (YAML / JSON / TOML) and hash; **includes full rule content**. |
+| `POST` | `/_nextbridge/admin/rules/validate` | Validate `{"content": "..."}` raw rules text without writing to disk |
+| `PUT` | `/_nextbridge/admin/rules/raw` | Validate, back up, and atomically save the full raw rules file, then hot-reload; supports `If-Match` / `expected_sha256` optimistic concurrency |
 
 ### Optimistic concurrency
 
@@ -99,6 +102,7 @@ To avoid clobbering an edit made outside the API, send the `sha256` you last rea
 | `GET` | `/_nextbridge/admin/config/raw` | Read the raw on-disk config file text (YAML / JSON / TOML) and hash; **includes unredacted secrets**. Use HTTPS and restrict access to trusted administrators. |
 | `POST` | `/_nextbridge/admin/config/validate` | Validate `{"content": "..."}` without writing to disk |
 | `PUT` | `/_nextbridge/admin/config/raw` | Validate, back up, and atomically save the full raw config (optionally reloads and reports keys requiring restart) |
+| `PUT` | `/_nextbridge/admin/config/global` | Merge a structured `global` object (`{"global": {...}}`), preserving masked secrets, validate, write and hot-apply hot keys; returns keys requiring restart |
 
 `PATCH /_nextbridge/admin/config` only accepts these keys at runtime; anything else returns `400 not_hot_reloadable` with the allowed set in `details`:
 

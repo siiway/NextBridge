@@ -34,7 +34,7 @@ Assets are loaded with relative paths and automatically respect `global.http.roo
 ## Highlights
 
 - **Navigation**: Press `Ctrl+B` / `⌘B` to collapse the sidebar. Use `Ctrl+K` / `⌘K` to open the command sheet and find a page, rule ID or driver instance, run the simulator or reload configuration. Select the connection indicator for service status. On mobile, tap or hold and slide across the dock; Menu opens all destinations.
-- **Appearance and sign-in wallpapers**: The NextBridge bridge illustration is the default. In Settings → Appearance → Sign-in wallpaper, choose images, blur and rotation, select Save to server, then Preview sign-in page in the account menu.
+- **Appearance and sign-in wallpapers**: The NextBridge bridge illustration is the default. In Settings → Appearance → Sign-in wallpaper, choose images, blur and rotation, select Save to server, then refresh or open the sign-in page to see the result.
 - **Searchable pickers**: Rule and driver editors, the simulator and log filters use floating menus so searching does not resize the sheet.
 - **Built-in Contextual Configuration Help**: Includes bilingual setup notes, channel field guides, and field descriptions for all 17 platform drivers, plus rule template variables and global config cheat sheets with direct links to [NextBridge Documentation](https://nextbridge.siiway.org/).
 
@@ -46,7 +46,7 @@ In the rule editor, choose a QQ group or private chat before entering the corres
 - **Rules**: Filter by direction, instance and keywords. Select a rule ID for details or use its row menu to edit channels, filters and message templates in separate sections or switch to source mode. The simulator shows matches and delivery previews without sending messages.
 - **Drivers & Plugins**: Filter by platform, source and status. Inspect details, restart or reload drivers and enable or disable plugins. The driver editor generates fields for the selected platform. Blank or masked (`***`) secret fields retain their previous values.
 - **Activity**: View, pause or copy SSE logs, search audit entries by event and outcome, compare changes in the details panel, and manage account bindings. Select two different instances and enter platform user IDs to link accounts or add one to an existing group. Unlinking removes only the selected account. Audit search includes User-Agent. When `global.log.memory_limit` exceeds 300, select Load buffered history to browse older in-memory entries by page.
-- **Settings**: Edit six hot-reloadable options. Only explicitly selecting Full config requests the raw file, including secrets. Edit alongside the configuration reference, validate changes, check for conflicts and save with a `.bak` backup and restart notices.
+- **Settings**: Edit hot-reloadable options in Quick settings, edit other restart-required global options through the Global settings form, and edit the full config and full rules files. Raw files, including secrets, are only requested when explicitly opening those tabs. Editors can be resized by dragging, validate before saving, check for conflicts, create `.bak` backups, and report restart requirements. Unsaved changes prompt to save, discard, or cancel when switching pages or tabs.
 
 ## Wallpaper storage and privacy
 

@@ -12,6 +12,8 @@ export interface CodeEditorProps {
   allowAnyRoot?: boolean;
   minHeight?: string;
   maxHeight?: string;
+  resizable?: boolean;
+  defaultHeight?: string;
   ariaLabel?: string;
   className?: string;
   onValidityChange?: (valid: boolean, errorMessage?: string) => void;

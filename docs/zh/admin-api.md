@@ -86,6 +86,9 @@ global:
 | `PATCH` | `/_nextbridge/admin/rules/{id}` | 将请求体合并进指定 id 的规则 |
 | `DELETE` | `/_nextbridge/admin/rules/{id}` | 删除指定 id 的规则 |
 | `POST` | `/_nextbridge/admin/rules/test` | 路由试跑器（Dry-Run）：不真发消息，返回命中规则与渲染预览。与真实转发共用匹配、目标选择、回声过滤和格式化逻辑，不执行命令、发送中间件或实际投递。 |
+| `GET` | `/_nextbridge/admin/rules/raw` | 读取磁盘上的原始规则文件文本（YAML / JSON / TOML）与哈希；**包含完整规则内容**。 |
+| `POST` | `/_nextbridge/admin/rules/validate` | 仅校验传入的 `{"content": "..."}` 原始规则文本，不写入磁盘 |
+| `PUT` | `/_nextbridge/admin/rules/raw` | 校验、备份并原子写入完整原始规则，随后热重载；支持 `If-Match` / `expected_sha256` 乐观并发 |
 
 ### 乐观并发
 
@@ -99,6 +102,7 @@ global:
 | `GET` | `/_nextbridge/admin/config/raw` | 读取磁盘上的原始配置文件文本（YAML / JSON / TOML）与哈希；**包含未脱敏的密钥**。请使用 HTTPS，并仅授权可信管理员访问。 |
 | `POST` | `/_nextbridge/admin/config/validate` | 仅校验传入的 `{"content": "..."}` 原始配置文本，不写入磁盘 |
 | `PUT` | `/_nextbridge/admin/config/raw` | 校验、备份并原子写入完整原始配置（可配合 `apply_reload` 自动热重载，并返回需重启的键列表） |
+| `PUT` | `/_nextbridge/admin/config/global` | 按表单结构合并 `global` 配置（请求体 `{"global": {...}}`），保留脱敏密钥，校验后写入并热重载可热更新项，返回需重启的键列表 |
 
 `PATCH /_nextbridge/admin/config` 仅允许在运行时修改以下键；其它键返回 `400 not_hot_reloadable`，`details` 中给出允许的键集合：
 

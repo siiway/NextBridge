@@ -1070,3 +1070,55 @@ async def test_add_binding_without_driver_manager(env):
         )
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "driver_manager_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_raw_rules_and_global_form_endpoints(env):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env["app"]),
+        base_url="http://test",
+        auth=("admin", "secret-pass"),
+    ) as client:
+        raw_rules = (await client.get("/admin/rules/raw")).json()["data"]
+        assert raw_rules["format"] == "yaml"
+        assert raw_rules["sha256"]
+
+        invalid = await client.post(
+            "/admin/rules/validate", json={"content": "rules: not-a-list\n"}
+        )
+        assert invalid.status_code == 400
+
+        validated = await client.post(
+            "/admin/rules/validate", json={"content": raw_rules["content"]}
+        )
+        assert validated.status_code == 200
+        assert validated.json()["data"]["valid"] is True
+
+        saved = await client.put(
+            "/admin/rules/raw",
+            json={"content": raw_rules["content"]},
+            headers={"If-Match": f'"{raw_rules["sha256"]}"'},
+        )
+        assert saved.status_code == 200, saved.text
+        assert env["rules_path"].with_name("rules.yaml.bak").is_file()
+
+        # Global form endpoint preserves secrets and deep-merges nested sections
+        config = (await client.get("/config")).json()["data"]
+        global_res = await client.put(
+            "/admin/config/global",
+            json={
+                "global": {
+                    "command_prefix": "nb",
+                    "log": {"memory_limit": 501},
+                    "plugins": {"admin": {"password": "***", "user": "admin"}},
+                }
+            },
+            headers={"If-Match": f'"{config["sha256"]}"'},
+        )
+        assert global_res.status_code == 200, global_res.text
+        data = global_res.json()["data"]
+        assert data["restart_required"] is True
+        assert "log" in data["restart_keys"]
+        disk = config_io.load_config(env["config_path"])
+        assert disk["global"]["log"]["memory_limit"] == 501
+        assert disk["global"]["plugins"]["admin"]["password"] == "secret-pass"

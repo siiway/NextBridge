@@ -21,8 +21,7 @@ const INPUT_CLASS = "h-11 rounded-full px-4 text-base md:h-9 md:rounded-lg md:px
 const INPUT_GROUP_CLASS = "h-11 rounded-full md:h-9 md:rounded-lg";
 const ACTION_BTN_CLASS = "h-11 w-full rounded-full text-sm font-medium md:h-9 md:rounded-lg";
 
-export function LoginPage({ onBack }: { onBack?: () => void }) {
-  const preview = !!onBack;
+export function LoginPage() {
   const { t } = useI18n();
   const { login } = useAuth();
 
@@ -34,7 +33,7 @@ export function LoginPage({ onBack }: { onBack?: () => void }) {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || preview) return;
+    if (busy) return;
     setError("");
     setBusy(true);
     try {
@@ -80,7 +79,7 @@ export function LoginPage({ onBack }: { onBack?: () => void }) {
                   autoCapitalize="none"
                   autoCorrect="off"
                   enterKeyHint="next"
-                  disabled={preview || busy}
+                  disabled={busy}
                   aria-invalid={!!error}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -100,7 +99,7 @@ export function LoginPage({ onBack }: { onBack?: () => void }) {
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     enterKeyHint="done"
-                    disabled={preview || busy}
+                    disabled={busy}
                     aria-invalid={!!error}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -110,7 +109,7 @@ export function LoginPage({ onBack }: { onBack?: () => void }) {
                   <InputGroupAddon align="inline-end" className="pr-1.5">
                     <InputGroupButton
                       type="button"
-                      disabled={preview}
+                      disabled={busy}
                       aria-label={showPassword ? t("hidePassword") : t("showPassword")}
                       onClick={() => setShowPassword((prev) => !prev)}
                     >
@@ -123,18 +122,13 @@ export function LoginPage({ onBack }: { onBack?: () => void }) {
 
             <Button
               type="submit"
-              disabled={preview || busy || !username.trim() || !password}
+              disabled={busy || !username.trim() || !password}
               className={ACTION_BTN_CLASS}
             >
               {busy && <Spinner data-icon="inline-start" />}
               {busy ? t("signingIn") : t("signIn")}
             </Button>
           </form>
-          {onBack && (
-            <Button variant="outline" onClick={onBack}>
-              {t("auth.back")}
-            </Button>
-          )}
         </div>
       </SmoothHeightBox>
     </AuthStage>

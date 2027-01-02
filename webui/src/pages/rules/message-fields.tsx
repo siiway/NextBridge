@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/popover";
 import { useI18n } from "@/context/i18n-context";
 import { RULE_TEMPLATE_VARS } from "@/lib/docs-catalog";
+import { cn } from "@/lib/utils";
 import { joinValues, splitValues, type RuleDraft, type UpdateDraft } from "./draft";
 import { MessagePreview } from "./message-preview";
 
@@ -128,7 +129,10 @@ export function MessageFields({ draft: { msg }, update }: FormProps) {
       <FieldGroup>
         <Field>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <FieldLabel htmlFor="nb-rule-fmt">{t("msgFormatLabel")}</FieldLabel>
+            <FieldLabel htmlFor="nb-rule-fmt" className="flex-wrap gap-1.5">
+              {t("msgFormatLabel")}
+              <span className="font-mono text-xs font-normal text-muted-foreground">msg_format</span>
+            </FieldLabel>
             <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="sm" type="button">
@@ -189,7 +193,7 @@ export function MessageFields({ draft: { msg }, update }: FormProps) {
             <Button
               type="button"
               variant="ghost"
-              className="group h-auto w-full justify-between text-left whitespace-normal"
+              className="app-disclosure-trigger group h-auto w-full justify-between text-left whitespace-normal"
             >
               {t("webhookSectionTitle")}
               <ChevronDownIcon
@@ -201,14 +205,27 @@ export function MessageFields({ draft: { msg }, update }: FormProps) {
           <CollapsibleContent>
             <FieldGroup className="grid gap-4 pt-4 sm:grid-cols-2">
               {overrides.map(([key, label, placeholder]) => (
-                <Field key={key}>
-                  <FieldLabel htmlFor={`rule-${key}`}>{label}</FieldLabel>
-                  <Input
-                    id={`rule-${key}`}
-                    placeholder={placeholder}
-                    value={msg[key] ?? ""}
-                    onChange={(event) => change(key, event.target.value)}
-                  />
+                <Field key={key} className={cn(key.endsWith("msg_format") ? "sm:col-span-2" : undefined)}>
+                  <FieldLabel htmlFor={`rule-${key}`} className="flex-wrap gap-1.5">
+                    {label}
+                    <span className="font-mono text-xs font-normal text-muted-foreground">{key}</span>
+                  </FieldLabel>
+                  {key.endsWith("msg_format") ? (
+                    <Textarea
+                      id={`rule-${key}`}
+                      className="min-h-20 font-mono"
+                      placeholder={placeholder}
+                      value={msg[key] ?? ""}
+                      onChange={(event) => change(key, event.target.value)}
+                    />
+                  ) : (
+                    <Input
+                      id={`rule-${key}`}
+                      placeholder={placeholder}
+                      value={msg[key] ?? ""}
+                      onChange={(event) => change(key, event.target.value)}
+                    />
+                  )}
                 </Field>
               ))}
             </FieldGroup>

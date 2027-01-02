@@ -1,5 +1,5 @@
 import { SaveIcon } from "lucide-react";
-import { ConfigHelpPopover, DocsLinkButton } from "@/components/config-help";
+import { ConfigHelpPopover } from "@/components/config-help";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,10 +81,9 @@ export function HotSettings({ hot }: { hot: Configuration["hot"] }) {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <div className="flex flex-col gap-1">
-            <CardTitle>{t("hotConfigTitle")}</CardTitle>
+            <CardTitle>{t("hotConfigTitle", { count: HOT_CONFIG_DOCS.length })}</CardTitle>
             <CardDescription>{t("hotConfigDesc")}</CardDescription>
           </div>
-          <DocsLinkButton slug={slug} size="sm" />
         </CardHeader>
         <CardContent>
           <FieldGroup>
@@ -101,19 +100,19 @@ export function HotSettings({ hot }: { hot: Configuration["hot"] }) {
           </FieldGroup>
         </CardContent>
         <CardFooter className="flex-wrap gap-2">
+          {hot.dirty && (
+            <Badge variant="warning" className="mr-auto">
+              {lang === "zh" ? "未保存" : "Unsaved"}
+            </Badge>
+          )}
           <Button type="submit" disabled={hot.saving}>
             {hot.saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
             {t(hot.saving ? "saving" : "saveHotConfig")}
           </Button>
           {hot.dirty && (
-            <>
-              <Button type="button" variant="outline" disabled={hot.saving} onClick={hot.reset}>
-                {t("cancel")}
-              </Button>
-              <Badge variant="warning" className="sm:ml-auto">
-                {lang === "zh" ? "未保存" : "Unsaved"}
-              </Badge>
-            </>
+            <Button type="button" variant="outline" disabled={hot.saving} onClick={hot.reset}>
+              {t("cancel")}
+            </Button>
           )}
         </CardFooter>
       </Card>

@@ -42,6 +42,15 @@ interface FormProps {
   onJsonChange: (key: string, text: string) => void;
 }
 
+function formatDefaultValue(key: string, value: unknown) {
+  if (typeof value === "number" && key === "max_file_size") {
+    return `${value} (${Math.round(value / 1024 / 1024)} MB)`;
+  }
+  if (Array.isArray(value)) return value.join(", ");
+  if (value && typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
 function SchemaControl({ field, form }: { field: SchemaField; form: FormProps }) {
   const { t, lang } = useI18n();
   const [revealed, setRevealed] = useState(false);
@@ -50,10 +59,20 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
   const doc = getFieldDoc(platform, key);
   const label = doc?.label[lang] ?? key;
   const description = doc?.description[lang] ?? field.description;
-  const defaultText =
-    doc?.defaultValue ?? (defaultValue !== "unset" ? JSON.stringify(defaultValue) : undefined);
-  const value = Object.hasOwn(values, key) ? values[key] : defaultValue;
+  const hasValue = Object.hasOwn(values, key);
+  const value = hasValue ? values[key] : defaultValue;
   const text = value == null || value === "unset" ? "" : String(value);
+  const schemaDefault =
+    defaultValue !== undefined && defaultValue !== "unset"
+      ? formatDefaultValue(key, defaultValue)
+      : undefined;
+  const defaultText = schemaDefault ?? doc?.defaultValue;
+  const exampleText = doc?.example;
+  const placeholder = exampleText
+    ? `${t("examplePrefix")}${exampleText}`
+    : defaultText
+      ? `${t("defaultPrefix")}${defaultText}`
+      : undefined;
   const change = (next: unknown) => form.onChange(key, next);
   const id = `drv-${key}`;
   const masked = initial[key] === "***";
@@ -67,9 +86,6 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <FieldLabel htmlFor={id} className="min-w-0 flex-wrap">
         {label}
-        {label !== key && (
-          <span className="font-mono text-xs font-normal text-muted-foreground">{key}</span>
-        )}
         {field.required && <span className="text-destructive">*</span>}
       </FieldLabel>
       {(doc?.detail || doc?.example || defaultText) && (
@@ -84,6 +100,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
     </div>
   );
   const help = hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>;
+  const keyHint = <code className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{key}</code>;
 
   if (kind === "boolean") {
     return (
@@ -94,6 +111,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
         <FieldContent className="min-w-0">
           {heading}
           {help}
+          {keyHint}
         </FieldContent>
         <Switch
           {...attributes}
@@ -123,6 +141,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
           />
         </div>
         {invalid ? <FieldError>{t("jsonInvalid")}</FieldError> : help}
+        {keyHint}
       </Field>
     );
   }
@@ -164,7 +183,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
             {...attributes}
             type={revealed || text === "***" ? "text" : "password"}
             value={text}
-            placeholder={doc?.example}
+            placeholder={placeholder}
             autoComplete="new-password"
             spellCheck={false}
             onFocus={(event) => {
@@ -205,7 +224,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
           type="number"
           step="any"
           value={text}
-          placeholder={doc?.example}
+          placeholder={placeholder}
           onChange={(event) =>
             change(event.target.value === "" ? undefined : event.target.valueAsNumber)
           }
@@ -216,7 +235,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
       <Input
         {...attributes}
         value={text}
-        placeholder={doc?.example}
+        placeholder={placeholder}
         spellCheck={false}
         autoCapitalize="none"
         onChange={(event) => change(event.target.value)}
@@ -229,6 +248,7 @@ function SchemaControl({ field, form }: { field: SchemaField; form: FormProps })
       {heading}
       {control()}
       {help}
+      {keyHint}
     </Field>
   );
 }

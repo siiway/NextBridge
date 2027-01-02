@@ -1,16 +1,11 @@
 import { useRef } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/auth";
 import {
-  BookOpenIcon,
-  WallpaperIcon,
   ChevronsUpDownIcon,
-  ExternalLinkIcon,
   LanguagesIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
-  SettingsIcon,
   SunIcon,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -30,23 +25,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
-import { useAppData } from "@/context/app-data-context";
 import { useI18n } from "@/context/i18n-context";
 import { useTheme } from "@/context/theme-context";
-import { docUrl } from "@/lib/docs-catalog";
 
 export function SidebarUserMenu() {
-  const navigate = useNavigate();
   const { lang, setLang, t } = useI18n();
   const { mode, resolvedScheme, setMode } = useTheme();
   const { user, logout } = useAuth();
-  const { data } = useAppData();
   const { isMobile, state, setOpenMobile } = useSidebar();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pressInnerRef = useRef<HTMLSpanElement>(null);
   const openSideways = !isMobile && state === "collapsed";
   const displayName = user || t("account");
-  const version = data.summary?.version;
 
   function playTriggerPress() {
     const el = pressInnerRef.current;
@@ -124,10 +114,7 @@ export function SidebarUserMenu() {
                 {avatar}
                 <span className="grid min-w-0 flex-1 text-left text-sm leading-tight transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0">
                   <span className="truncate font-medium">{displayName}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {t("account")}
-                    {version ? ` · v${version}` : ""}
-                  </span>
+                  <span className="truncate text-xs text-muted-foreground">{t("account")}</span>
                 </span>
                 <ChevronsUpDownIcon className="ml-auto transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0" />
               </span>
@@ -156,34 +143,13 @@ export function SidebarUserMenu() {
               <DropdownMenuLabel className="flex items-center gap-2.5 p-2 text-sm font-normal">
                 {avatar}
                 <span className="grid min-w-0 flex-1 leading-tight">
-                  <span className="truncate font-medium text-foreground">{displayName}</span>
-                  <span className="truncate text-xs">
-                    {t("account")} · {t("appName")}
-                    {version ? ` v${version}` : ""}
-                  </span>
+                  <span className="truncate text-base font-medium text-foreground">{displayName}</span>
+                  <span className="truncate text-xs text-muted-foreground">{t("account")}</span>
                 </span>
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem
-                className="max-md:min-h-11"
-                onSelect={() => {
-                  setOpenMobile(false);
-                  navigate("/settings");
-                }}
-              >
-                <SettingsIcon /> {t("navSettings")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="max-md:min-h-11"
-                onSelect={() => {
-                  setOpenMobile(false);
-                  navigate("/login", { state: { preview: true } });
-                }}
-              >
-                <WallpaperIcon /> {t("auth.preview")}
-              </DropdownMenuItem>
               {isMobile ? (
                 <>
                   <DropdownMenuLabel>{t("themeLabel")}</DropdownMenuLabel>
@@ -213,12 +179,6 @@ export function SidebarUserMenu() {
                   </DropdownMenuSub>
                 </>
               )}
-              <DropdownMenuItem asChild className="max-md:min-h-11">
-                <a href={docUrl(lang, "getting-started")} target="_blank" rel="noopener noreferrer">
-                  <BookOpenIcon /> {t("officialDocs")}
-                  <ExternalLinkIcon className="ml-auto opacity-60" />
-                </a>
-              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>

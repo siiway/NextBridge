@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from "lucide-react";
+import { BookOpenIcon, ExternalLinkIcon } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -7,6 +7,8 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { REPO_URL } from "@/config";
+import { useI18n } from "@/context/i18n-context";
+import { docUrl } from "@/lib/docs-catalog";
 import { cn } from "@/lib/utils";
 
 function GitHubMark() {
@@ -38,6 +40,49 @@ export function SidebarRepoLink({
             >
               <a href={REPO_URL} target="_blank" rel="noopener noreferrer" onClick={onNavigate}>
                 <GitHubMark />
+                <span className="flex-1 truncate transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0">
+                  {label}
+                </span>
+                <ExternalLinkIcon
+                  aria-hidden="true"
+                  className="ml-auto size-3.5! opacity-60 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:hidden"
+                />
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+
+export function SidebarDocsLink({
+  className,
+  onNavigate,
+}: {
+  className?: string;
+  onNavigate?: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const label = t("officialDocs");
+  return (
+    <SidebarGroup className={cn(className)}>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              tooltip={label}
+              className="text-muted-foreground transition-colors duration-150 hover:text-sidebar-accent-foreground"
+            >
+              <a
+                href={docUrl(lang, "getting-started")}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onNavigate}
+              >
+                <BookOpenIcon />
                 <span className="flex-1 truncate transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-translate-x-1.5 group-data-[collapsible=icon]:opacity-0">
                   {label}
                 </span>

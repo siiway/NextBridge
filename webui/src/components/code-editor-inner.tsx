@@ -53,6 +53,7 @@ function buildEditorTheme(
   minHeight: string,
   maxHeight: string,
   compact: boolean,
+  fillHeight: boolean,
 ) {
   return EditorView.theme(
     {
@@ -61,11 +62,13 @@ function buildEditorTheme(
         color: "var(--foreground)",
         fontSize: compact ? "12px" : "13px",
         fontFamily: "var(--font-mono)",
+        ...(fillHeight ? { height: "100%" } : {}),
       },
       ".cm-scroller": {
         overflow: "auto",
-        minHeight,
-        maxHeight,
+        ...(fillHeight
+          ? { height: "100%", minHeight: "0", maxHeight: "none" }
+          : { minHeight, maxHeight }),
         lineHeight: "1.6",
         fontFamily: "var(--font-mono)",
       },
@@ -185,6 +188,8 @@ export default function CodeEditorInner({
   allowAnyRoot = false,
   minHeight,
   maxHeight,
+  resizable = false,
+  defaultHeight,
   ariaLabel,
   className,
   onValidityChange,
@@ -200,6 +205,8 @@ export default function CodeEditorInner({
 
   const [wrapLines, setWrapLines] = React.useState(compact);
   const [copied, setCopied] = React.useState(false);
+  const [height, setHeight] = React.useState<string | null>(resizable ? (defaultHeight ?? null) : null);
+  const resizeRef = React.useRef<{ startY: number; startHeight: number; pointerId: number } | null>(null);
   const [syntaxStatus, setSyntaxStatus] = React.useState<{
     valid: boolean;
     message?: string;
@@ -208,6 +215,7 @@ export default function CodeEditorInner({
 
   const resolvedMin = minHeight ?? (compact ? "96px" : "320px");
   const resolvedMax = maxHeight ?? (compact ? "220px" : "600px");
+  const fillHeight = resizable && height !== null;
 
   const compartmentsRef = React.useRef({
     shiki: new Compartment(),
@@ -287,7 +295,7 @@ export default function CodeEditorInner({
       }),
       comps.shiki.of(createShikiHighlightExtension(language, resolvedScheme)),
       comps.theme.of(
-        buildEditorTheme(resolvedScheme, resolvedMin, resolvedMax, compact),
+        buildEditorTheme(resolvedScheme, resolvedMin, resolvedMax, compact, fillHeight),
       ),
       comps.wrap.of(wrapLines ? EditorView.lineWrapping : []),
       comps.readOnly.of(EditorState.readOnly.of(readOnly)),
@@ -328,11 +336,11 @@ export default function CodeEditorInner({
           createShikiHighlightExtension(language, resolvedScheme),
         ),
         comps.theme.reconfigure(
-          buildEditorTheme(resolvedScheme, resolvedMin, resolvedMax, compact),
+          buildEditorTheme(resolvedScheme, resolvedMin, resolvedMax, compact, fillHeight),
         ),
       ],
     });
-  }, [language, resolvedScheme, resolvedMin, resolvedMax, compact]);
+  }, [language, resolvedScheme, resolvedMin, resolvedMax, compact, fillHeight]);
 
   // Reconfigure linter when format or allowAnyRoot changes
   React.useEffect(() => {
@@ -377,6 +385,45 @@ export default function CodeEditorInner({
     });
   }, [readOnly]);
 
+  function startResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !hostRef.current) return;
+    const wrapper = hostRef.current.parentElement;
+    if (!wrapper) return;
+    event.preventDefault();
+    const startHeight = wrapper.getBoundingClientRect().height;
+    const pointerId = event.pointerId;
+    resizeRef.current = { startY: event.clientY, startHeight, pointerId };
+    event.currentTarget.setPointerCapture(pointerId);
+  }
+
+  function moveResize(event: React.PointerEvent<HTMLDivElement>) {
+    const state = resizeRef.current;
+    if (!state || state.pointerId !== event.pointerId) return;
+    const min = 160;
+    const max = Math.max(min, window.innerHeight - 220);
+    const next = Math.min(max, Math.max(min, state.startHeight + event.clientY - state.startY));
+    setHeight(`${Math.round(next)}px`);
+  }
+
+  function endResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (resizeRef.current?.pointerId === event.pointerId) {
+      resizeRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    }
+  }
+
+  function resizeBy(delta: number) {
+    if (!hostRef.current) return;
+    const wrapper = hostRef.current.parentElement;
+    if (!wrapper) return;
+    const min = 160;
+    const max = Math.max(min, window.innerHeight - 220);
+    const next = Math.min(max, Math.max(min, wrapper.getBoundingClientRect().height + delta));
+    setHeight(`${Math.round(next)}px`);
+  }
+
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(value);
@@ -390,6 +437,7 @@ export default function CodeEditorInner({
 
   return (
     <div
+      style={height ? { height } : undefined}
       className={cn(
         "flex flex-col overflow-hidden rounded-md border border-input bg-background transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50",
         !syntaxStatus.valid && "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
@@ -456,7 +504,32 @@ export default function CodeEditorInner({
           </div>
         </div>
       )}
-      <div ref={hostRef} className="min-w-0 flex-1" />
+      <div ref={hostRef} className={cn("min-w-0", resizable ? "min-h-0 flex-1" : "flex-1")} />
+      {resizable && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t("editorResize")}
+          title={t("editorResize")}
+          tabIndex={0}
+          onPointerDown={startResize}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp") {
+              event.preventDefault();
+              resizeBy(-24);
+            } else if (event.key === "ArrowDown") {
+              event.preventDefault();
+              resizeBy(24);
+            }
+          }}
+          className="flex h-3 shrink-0 cursor-ns-resize touch-none items-center justify-center border-t bg-muted/30 outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <span aria-hidden="true" className="h-1 w-10 rounded-full bg-muted-foreground/35" />
+        </div>
+      )}
     </div>
   );
 }

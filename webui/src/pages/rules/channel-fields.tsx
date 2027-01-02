@@ -15,17 +15,19 @@ import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/context/i18n-context";
-import { getPlatformDoc } from "@/lib/docs-catalog";
+import { getPlatformDoc, RULE_TEMPLATE_VARS } from "@/lib/docs-catalog";
 import { cn } from "@/lib/utils";
 import {
   defaultFields,
@@ -80,6 +82,19 @@ function ChannelFields({
     }));
   }, [platformInfo, lang]);
 
+  function duplicateFieldKey(index: number, key: string) {
+    const clean = key.trim();
+    if (!clean) return false;
+    return row.fields.some((item, i) => i !== index && item.key.trim() === clean);
+  }
+
+  function keyOptionsFor(index: number, current: string) {
+    return keyOptions.filter(
+      (option) =>
+        option.value === current || !duplicateFieldKey(index, option.value),
+    );
+  }
+
   function updateField(index: number, patch: Partial<ChannelRow["fields"][number]>) {
     onChange({
       ...row,
@@ -120,7 +135,12 @@ function ChannelFields({
           <Field key={index} className="gap-1.5">
             <div className="grid gap-2 sm:grid-cols-[11rem_1fr]">
               {hint?.choice ? (
-                <Select value={field.key} onValueChange={(key) => updateField(index, { key, value: "" })}>
+                <Select
+                  value={field.key}
+                  onValueChange={(key) => {
+                    if (!duplicateFieldKey(index, key)) updateField(index, { key, value: "" });
+                  }}
+                >
                   <SelectTrigger aria-label={lang === "zh" ? "聊天类型" : "Chat Type"} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -136,14 +156,16 @@ function ChannelFields({
                 <FieldLabel htmlFor={`${row.uid}-${index}`}>{hint?.label[lang] ?? field.key}</FieldLabel>
               ) : (
                 <SmartCombobox
-                  options={keyOptions}
+                  options={keyOptionsFor(index, field.key)}
                   value={field.key}
                   allowCustom
                   customLabelPrefix={t("useCustomKey")}
                   placeholder={t("pickFieldKey")}
                   emptyText={t("commandEmpty")}
                   ariaLabel={t("simChannelKey")}
-                  onValueChange={(key) => updateField(index, { key })}
+                  onValueChange={(key) => {
+                    if (!duplicateFieldKey(index, key)) updateField(index, { key });
+                  }}
                 />
               )}
               <div className="flex min-w-0 items-center gap-1">
@@ -167,7 +189,7 @@ function ChannelFields({
                     value={field.value}
                     placeholder={
                       hint?.choice
-                        ? `${hint.label[lang]} (${field.key})`
+                        ? hint.label[lang]
                         : hint?.placeholder || field.key || t("simChannelVal")
                     }
                     onChange={(event) => updateField(index, { value: event.target.value })}
@@ -186,6 +208,9 @@ function ChannelFields({
                 )}
               </div>
             </div>
+            {duplicateFieldKey(index, field.key) && (
+              <FieldError>{t("channelFieldDuplicate")}</FieldError>
+            )}
             {description && <FieldDescription>{description}</FieldDescription>}
           </Field>
         );
@@ -207,6 +232,7 @@ function ChannelFields({
             type="button"
             variant="ghost"
             size="sm"
+            className="app-disclosure-trigger"
             aria-expanded={overrideOpen}
             aria-controls={`${row.uid}-overrides`}
             onClick={() => setOverrideOpen(!overrideOpen)}
@@ -224,7 +250,7 @@ function ChannelFields({
             slug={platformDoc.docSlug}
             variant="link"
             size="sm"
-            label={`${platformDoc.short} ${t("openDocs")}`}
+            label={t("viewPlatformDocs", { platform: platformInfo?.name[lang] ?? platformDoc.short })}
           />
         )}
       </div>
@@ -238,21 +264,72 @@ function ChannelFields({
               webhook_avatar: "{user_avatar}",
             }).map(([key, placeholder]) => (
               <Field key={key} className={cn(key === "msg_format" && "sm:col-span-2")}>
-                <FieldLabel htmlFor={`${row.uid}-${key}`}>{key}</FieldLabel>
-                <Input
-                  id={`${row.uid}-${key}`}
-                  value={String(row.msgOverride[key] ?? "")}
-                  placeholder={placeholder}
-                  onChange={(event) =>
-                    onChange({ ...row, msgOverride: { ...row.msgOverride, [key]: event.target.value } })
-                  }
-                />
+                <FieldLabel htmlFor={`${row.uid}-${key}`} className="flex-wrap gap-1.5">
+                  {t(`overrideLabel_${key}`)}
+                  <span className="font-mono text-xs font-normal text-muted-foreground">{key}</span>
+                </FieldLabel>
+                {key === "msg_format" ? (
+                  <Textarea
+                    id={`${row.uid}-${key}`}
+                    className="min-h-20 font-mono"
+                    value={String(row.msgOverride[key] ?? "")}
+                    placeholder={placeholder}
+                    onChange={(event) =>
+                      onChange({ ...row, msgOverride: { ...row.msgOverride, [key]: event.target.value } })
+                    }
+                  />
+                ) : (
+                  <Input
+                    id={`${row.uid}-${key}`}
+                    value={String(row.msgOverride[key] ?? "")}
+                    placeholder={placeholder}
+                    onChange={(event) =>
+                      onChange({ ...row, msgOverride: { ...row.msgOverride, [key]: event.target.value } })
+                    }
+                  />
+                )}
+                <div className="flex flex-wrap gap-1">
+                  {RULE_TEMPLATE_VARS.filter((item) => !item.isPreset).map((item) => (
+                    <Button
+                      key={item.token}
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        const current = String(row.msgOverride[key] ?? "");
+                        onChange({
+                          ...row,
+                          msgOverride: {
+                            ...row.msgOverride,
+                            [key]: `${current}${current ? " " : ""}${item.token}`,
+                          },
+                        });
+                      }}
+                    >
+                      {item.token}
+                    </Button>
+                  ))}
+                </div>
               </Field>
             ))}
           </div>
         </FieldGroup>
       )}
     </FieldGroup>
+  );
+}
+
+function explainWithNowrap(text: string) {
+  const parts = text.split(/(都会)/);
+  if (parts.length === 1) return text;
+  return parts.map((part, index) =>
+    part === "都会" ? (
+      <span key={index} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -322,7 +399,9 @@ export function RoutingFields({
               {t("typeForward")}
             </ToggleGroupItem>
           </ToggleGroup>
-          <FieldDescription>{t(connect ? "connectExplain" : "forwardExplain")}</FieldDescription>
+          <FieldDescription className="text-pretty">
+            {explainWithNowrap(t(connect ? "connectExplain" : "forwardExplain"))}
+          </FieldDescription>
         </Field>
       </div>
       {groups.map((group) => {
