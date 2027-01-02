@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from drivers.registry import register
 import asyncio
@@ -28,13 +28,14 @@ from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 import services.media as media
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
 from services.message_format import apply_rich_header
 from services.config import get_proxy, UNSET
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 
 # Third-party libraries are imported inside YunhuDriver.__init__ so this module can be
@@ -63,7 +64,21 @@ _YUNHU_CDN_SUFFIXES = (".jwznb.com", ".jwzhd.com")
 _PROXY_MEDIA_SUFFIXES = (".discordapp.com", ".discordapp.net", ".discord.com")
 
 
+class YunhuChannel(BaseModel):
+    chat_id: str = channel_field("群聊 / 用户 ID", "Chat ID", "12345678")
+    chat_type: Literal["group", "user"] = channel_field(
+        "聊天类型", "Chat Type", "group", default="group"
+    )
+
+
 class YunhuDriver(BaseDriver[YunhuConfig]):
+    meta = DriverMeta(
+        platform="yunhu",
+        display_name="Yunhu",
+        names={"zh": "云湖"},
+        channel_model=YunhuChannel,
+    )
+
     def __init__(self, instance_id: str, config: YunhuConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

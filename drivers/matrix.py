@@ -23,9 +23,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import model_validator
+from pydantic import BaseModel, model_validator
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -105,7 +105,17 @@ def _make_info(
     return FileInfo(mimetype=mime, size=size)
 
 
+class MatrixChannel(BaseModel):
+    room_id: str = channel_field("房间 ID", "Room ID", "!abc123:matrix.org")
+
+
 class MatrixDriver(BaseDriver[MatrixConfig]):
+    meta = DriverMeta(
+        platform="matrix",
+        display_name="Matrix",
+        channel_model=MatrixChannel,
+    )
+
     def __init__(self, instance_id: str, config: MatrixConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global ClientSession, TCPConnector, ProxyConnector

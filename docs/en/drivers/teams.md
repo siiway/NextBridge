@@ -7,7 +7,7 @@ The Teams driver bridges Microsoft Teams with the rest of your platforms using t
 1. **Create an Azure Bot resource** in the [Azure portal](https://portal.azure.com/).
 2. On the bot resource, note the **Application (client) ID** and create a **client secret** under *Certificates & secrets*.
 3. Under *Channels*, add the **Microsoft Teams** channel.
-4. Set the bot's **Messaging endpoint** to `https://<your-host>:<listen_port><listen_path>`. The endpoint must be publicly reachable over HTTPS (use a reverse proxy such as nginx or a tunnel like ngrok / Cloudflare Tunnel for development).
+4. Set the bot's **Messaging endpoint** to `https://<your-host>:<global.http.port><listen_path>` (the shared HTTP server port, `9080` by default; append `/<webhook_secret>` if configured). The endpoint must be publicly reachable over HTTPS (use a reverse proxy such as nginx or a tunnel like ngrok / Cloudflare Tunnel for development).
 
 ## Config keys
 
@@ -17,8 +17,8 @@ Add under `teams.<instance_id>` in `config.json`:
 |---|---|---|---|
 | `app_id` | Yes | — | Azure bot Application (client) ID |
 | `app_secret` | Yes | — | Azure bot client secret |
-| `listen_port` | No | `3978` | Port the driver listens on for incoming activities |
 | `listen_path` | No | `"/api/messages"` | HTTP path for the messaging endpoint |
+| `webhook_secret` | No | `""` | Optional secret path segment appended to the messaging endpoint (`/<listen_path>/<webhook_secret>`) |
 | `max_file_size` | No | `20971520` | Max attachment size in bytes (default 20 MB) |
 | `proxy` | No | — | Proxy URL for all Teams API requests (e.g., `http://proxy.example.com:8080` or `socks5://proxy.example.com:1080`). Set to `null` to explicitly disable proxy for this instance (ignores global proxy setting). |
 
@@ -35,12 +35,12 @@ Add under `teams.<instance_id>` in `config.json`:
 
 ## Rule channel keys
 
-| Key | Description |
-|---|---|
-| `service_url` | Bot Framework service URL from the incoming activity (e.g. `"https://smba.trafficmanager.net/amer/"`) |
-| `conversation_id` | Teams conversation ID from the incoming activity |
+| Key | Required | Description |
+|---|---|---|
+| `service_url` | Yes | Bot Framework service URL from the incoming activity (e.g. `"https://smba.trafficmanager.net/amer/"`). No default because it varies by tenant region |
+| `conversation_id` | Yes | Teams conversation ID from the incoming activity |
 
-Both values are automatically present in every message the driver receives. Copy them from logs or use a webhook capture tool to discover them for the first message.
+Both values are required and have no default. They are automatically present in every message the driver receives. Copy them from logs or use a webhook capture tool to discover them for the first message.
 
 ```json
 {

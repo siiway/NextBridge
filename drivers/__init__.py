@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import services.logger as log
 from services.config import UNSET, get_proxy
@@ -44,6 +44,19 @@ class DriverMeta:
     )
     author: str = ""
     url: str = ""
+    # Optional localized overrides of display_name and a routing form schema.
+    names: dict[str, str] = field(default_factory=dict)
+    channel_model: type[BaseModel] | None = None
+
+
+def channel_field(zh: str, en: str, placeholder: str, *, default: Any = ...) -> Any:
+    """Declare a channel field with localized labels and a JSON Schema example."""
+    return Field(
+        default,
+        title=en,
+        examples=[placeholder],
+        json_schema_extra={"label": {"zh": zh, "en": en}},
+    )
 
 
 class DriverHealth(Enum):

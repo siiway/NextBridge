@@ -110,6 +110,7 @@ NextBridge uses loguru for logging, which supports flexible log output and rotat
 | `log.file_level` | No | `DEBUG` | File log verbosity level. Default is DEBUG for verbose output during troubleshooting. |
 | `log.dir` | No | `null` | Directory path for log files. If `null` or not specified, file logging is disabled. Log files are automatically created with timestamp-based names in the specified directory. |
 | `log.rotation_size` | No | `100 MB` | Maximum size of a single log file before rotation (e.g., `"100 MB"`, `"500 MB"`). Log files are automatically rotated when they exceed this size. |
+| `log.memory_limit` | No | `300` | Redacted log entries held in memory for the Admin API and WebUI. Integer `1`–`10000`; restart to apply. Does not read log files. |
 | `log.retention_days` | No | `7` | Number of days to keep log files. Older log files are automatically deleted. Set to `0` to disable automatic deletion. |
 | `log.compression` | No | `zip` | Compression format for rotated log files (e.g., `"zip"`, `"gz"`, `"tar.gz"`). Set to `null` to disable compression. |
 | `log.show_source` | No | `"auto"` | Controls when source file locations are shown in logs. `"auto"`: show only for DEBUG/TRACE. `"always"`: always show. `"never"`: never show. |
@@ -248,9 +249,10 @@ Several drivers (DingTalk, Feishu, VoceChat, Yunhu, etc.) receive messages via H
 |---|---|---|---|
 | `http.host` | No | `"0.0.0.0"` | Host/IP for the shared HTTP server |
 | `http.port` | No | `9080` | Port for the shared HTTP server |
+| `http.client_ip_header` | No | `null` | Client IP header for audit logs and login rate limits. By default use the ASGI peer address. Set e.g. `X-Real-IP` only if a trusted reverse proxy overwrites it. For comma-separated lists the first address is used. |
 | `http.root_path` | No | `""` | ASGI `root_path`, useful behind path-prefixed reverse proxies |
 | `http.log_level` | No | `"info"` | Uvicorn log level (`critical`, `error`, `warning`, `info`, `debug`) |
-| `http.enable` | No | `"unset"` | HTTP server startup mode. `"unset"`: auto start when a driver mounts a sub-app. `"true"`: always start. `"false"`: never start. |
+| `http.enable` | No | `"unset"` | HTTP server startup mode. `"unset"`: auto start when a driver mounts a sub-app or when the Admin API/WebUI is enabled. `"true"`: always start. `"false"`: never start. |
 
 ```json
 {
@@ -286,6 +288,25 @@ NextBridge loads third-party drivers from four sources (higher priority wins):
 | Built-in | `drivers/<platform>.py` shipped with NextBridge |
 
 A driver module must call `drivers.registry.register()` at import time — the same contract as built-in drivers. If a name collides with a built-in driver, the external source **overrides** it. External drivers also add their `register_cli()` subcommands to the CLI (e.g. pairing commands).
+
+External drivers may supply translated platform names via `DriverMeta.names` and a Pydantic `channel_model` for channel keys, examples and required fields. Instance settings still come from the registered configuration model. Metadata example:
+
+```python
+from pydantic import BaseModel
+from drivers import DriverMeta, channel_field
+
+
+class Room(BaseModel):
+    room_id: str = channel_field("房间 ID", "Room ID", "abc")
+    thread: str | None = channel_field("话题", "Thread", "123", default=None)
+
+
+class DemoDriver:
+    meta = DriverMeta(
+        platform="demo", display_name="Demo", names={"zh": "示例"}, channel_model=Room
+    )
+    # ...
+```
 
 Pip packages advertise a driver via `pyproject.toml`:
 
@@ -358,7 +379,9 @@ External drivers may add CLI subcommands via `drivers.registry.register_cli()` (
 | `plugins.health_check_interval` | No | `60` | Seconds between periodic driver health checks. Set to `0` to disable |
 | `plugins.admin.enable` | No | `false` | Enable the admin API (read endpoints `/_nextbridge/{health,drivers,plugins,metrics,rules,config}` and write endpoints `/_nextbridge/admin/*`). Requires `password` to be set; when disabled, nothing except `health` is reachable |
 | `plugins.admin.user` | No | `"admin"` | Username for admin API access (HTTP Basic Auth) |
-| `plugins.admin.password` | No | `""` | Password for admin API access (HTTP Basic Auth). Required when `admin.enable` is `true` |
+| `plugins.admin.password` | No | `""` | Password for admin API / WebUI login. Required when `admin.enable` is `true` |
+| `plugins.admin.webui` | No | `true` | Serve the built-in shadcn/ui WebUI console at `/_nextbridge/ui/` when `admin.enable` is `true`. See [WebUI Console](./webui) |
+| `plugins.admin.session_ttl_seconds` | No | `43200` | Sign-in session lifetime in seconds, integer `60`–`2592000` (12 hours by default). Restart to apply. Does not affect Basic Auth. |
 
 ```json
 {

@@ -51,14 +51,14 @@ import asyncio
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic import model_validator
+from pydantic import BaseModel, model_validator
 
 import services.media as media
 from services.message import Attachment, NormalizedMessage
 from services.config_schema import _DriverConfig
 from services.config import get_proxy, UNSET
 from services.util import LRUDict
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 
 
 # Third-party libraries are imported inside RocketChatDriver.__init__ so this module can be
@@ -97,7 +97,17 @@ class RocketChatConfig(_DriverConfig):
         return self
 
 
+class RocketChatChannel(BaseModel):
+    room_id: str = channel_field("房间 ID", "Room ID", "GENERAL")
+
+
 class RocketChatDriver(BaseDriver[RocketChatConfig]):
+    meta = DriverMeta(
+        platform="rocketchat",
+        display_name="Rocket.Chat",
+        channel_model=RocketChatChannel,
+    )
+
     def __init__(self, instance_id: str, config: RocketChatConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global aiohttp, ProxyConnector

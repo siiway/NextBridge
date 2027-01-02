@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1080" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#224771"/><stop offset=".42" stop-color="#69a4be"/>
+      <stop offset=".74" stop-color="#f4bd95"/><stop offset="1" stop-color="#ffddaf"/>
+    </linearGradient>
+    <linearGradient id="bay" x2="0" y2="1">
+      <stop stop-color="#95bccc"/><stop offset=".38" stop-color="#4387a3"/><stop offset="1" stop-color="#133758"/>
+    </linearGradient>
+    <linearGradient id="wake" x2="0" y2="1">
+      <stop stop-color="#ffdf9e"/><stop offset="1" stop-color="#ffdb98" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="cables" width="17" height="480" patternUnits="userSpaceOnUse"><path d="M2 0V480" stroke="#193954" stroke-width="1.25"/></pattern>
+    <path id="span" d="M-42 586Q86 570 287 285Q515 736 851 344L944 496V606H-42Z"/>
+    <g id="pier" fill="#173651">
+      <path d="M-17 741L-7 280H6L17 741Z"/><path d="M-26 749V723H28V749Z"/>
+      <path d="M-8 292L-16 716" stroke="#f7c89b" stroke-width="2"/><circle cy="280" r="4" fill="#ffbf83"/>
+    </g>
+    <filter id="paper"><feTurbulence baseFrequency=".56" numOctaves="3" stitchTiles="stitch"/></filter>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H960V728H0Z"/>
+  <circle cx="543" cy="459" r="104" fill="#ffedbf"/>
+  <path fill="#fff7da" opacity=".18" d="M0 383L256 371L223 382L411 390H0ZM508 244L823 225L746 239L960 231V249Z"/>
+  <path fill="#939099" d="M0 568L65 517L105 525L222 463L305 508L413 571L517 514L548 520L682 433L849 521L960 456V732H0Z"/>
+  <path fill="#597c94" d="M0 532L102 479L206 536L287 555L448 636L589 567L711 528L806 471L960 461V735H0Z"/>
+  <path fill="#356581" d="M0 595L157 554L337 638L480 676L668 603L797 580L960 499V741H0Z"/>
+  <path fill="url(#bay)" d="M0 697H960V1080H0Z"/>
+  <path fill="url(#wake)" d="M465 697H606L553 719L613 727L533 743L650 764L552 781L603 790L531 799L645 833L532 841L622 861L498 881L612 901L485 932L574 957L460 987L538 950L453 917L529 898L438 868L556 856L446 838L553 826L438 802L532 792L467 785L550 764L456 745L542 730Z"/>
+  <g stroke="#ffdda6" opacity=".52" stroke-width="2"><path d="M0 763H140M188 755H318M274 784H376M397 727H588M634 814H790M356 828H464M81 882H283M426 897H626M143 945H441M500 991H686M5 1020H93"/></g>
+  <use href="#span" fill="url(#cables)"/><use href="#span" stroke="#193954" stroke-width="4"/>
+  <use href="#pier" x="287"/><use href="#pier" x="851" y="58"/>
+  <path fill="#12334d" d="M0 598H960V618H0Z"/><path stroke="#ffcd88" stroke-width="3" d="M0 598H960"/>
+  <path stroke="#fff2bd" stroke-width="4" stroke-dasharray="2 26" d="M0 596H960"/>
+  <path fill="#12304d" d="M0 628L96 669L170 753L237 774L311 855L170 848L0 870Z"/>
+  <path fill="#0b263f" d="M0 672L82 717L206 823L260 881L0 890ZM0 938L188 963L415 1080H0Z"/>
+  <path stroke="#143451" stroke-width="3" d="M383 244Q395 243 401 251Q405 239 421 235M455 195Q466 194 473 201Q475 192 488 189M499 240Q505 239 511 245Q516 235 527 235"/>
+  <path fill="#fff1de" d="M364 751L391 693V751Z M397 714L415 751H397Z"/><path fill="#12304d" d="M356 756H422L414 765H368Z"/>
+  <path d="M0 0H960V1080H0Z" opacity=".09" filter="url(#paper)"/>
+</svg>

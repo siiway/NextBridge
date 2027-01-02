@@ -88,6 +88,11 @@ class LoggingConfig(BaseModel):
     file_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "DEBUG"
     """File log verbosity level. Default is DEBUG to capture all log messages."""
 
+    memory_limit: int = Field(
+        default=log.DEFAULT_MEMORY_LIMIT, strict=True, ge=1, le=log.MAX_MEMORY_LIMIT
+    )
+    """Number of recent redacted log entries kept in memory for the WebUI (1–10,000)."""
+
     dir: str | None = "logs"
     """Directory path for log files. If None or empty, file logging is disabled.
     Log files are automatically created with timestamp-based names."""
@@ -132,6 +137,20 @@ class HttpConfig(BaseModel):
     root_path: str = ""
     """Optional ASGI root_path, useful behind path-prefixed reverse proxies."""
 
+    client_ip_header: str | None = None
+    """HTTP header carrying the real client IP when running behind a reverse proxy.
+
+    For example ``X-Forwarded-For`` or ``X-Real-IP``. When ``None`` (default),
+    forwarded headers are ignored and the ASGI peer address is used. Only enable
+    this when a trusted reverse proxy sets or overwrites the header.
+
+    Example::
+
+        global:
+          http:
+            client_ip_header: X-Forwarded-For
+    """
+
     log_level: Literal["critical", "error", "warning", "info", "debug"] = "info"
     """Uvicorn log level used by the shared HTTP server."""
 
@@ -155,6 +174,19 @@ class HttpConfig(BaseModel):
         if not rp.startswith("/"):
             rp = f"/{rp}"
         return rp.rstrip("/")
+
+    @field_validator("client_ip_header", mode="before")
+    def normalize_client_ip_header(cls, v):
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError(f"Invalid http.client_ip_header: {v}")
+        header = v.strip()
+        if not header:
+            return None
+        if not header.isascii() or any(c.isspace() or c == ":" for c in header):
+            raise ValueError(f"Invalid http.client_ip_header: {v}")
+        return header
 
     @field_validator("enable", mode="before")
     def normalize_enable(cls, v):
@@ -187,6 +219,14 @@ class AdminApiConfig(BaseModel):
     """Password for admin API access (HTTP Basic Auth).
 
     Must be non-empty when ``enable`` is true."""
+
+    webui: CoercedBool = True
+    """Serve the built-in shadcn/ui WebUI at ``/_nextbridge/ui/`` when ``enable`` is true."""
+
+    session_ttl_seconds: int = Field(
+        default=12 * 3600, strict=True, ge=60, le=30 * 24 * 3600
+    )
+    """WebUI session lifetime in seconds (1 minute to 30 days; default: 12 hours)."""
 
 
 class ExternalDriverConfig(BaseModel):

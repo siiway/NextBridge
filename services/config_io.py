@@ -1,6 +1,6 @@
 """Unified config file I/O supporting JSON, YAML, and TOML.
 
-Format is always inferred from the file extension:
+Known file extensions take precedence over content detection:
   .json        → JSON
   .yaml / .yml → YAML  (requires pyyaml)
   .toml        → TOML  (read: stdlib tomllib; write: tomli-w)
@@ -46,20 +46,59 @@ def find_rules(directory: Path) -> Path | None:
     return None
 
 
-def load_config(path: Path) -> dict[str, Any]:
-    """Load a config file; format is inferred from the file extension."""
+class UnknownConfigFormat(ValueError):
+    """No supported configuration mapping could be identified."""
+
+
+def config_format_for_path(path: Path, text: str | None = None) -> str:
+    """Trust known extensions. For an existing custom path require a mapping."""
     ext = path.suffix.lower()
     if ext in _YAML_EXTS:
-        import yaml  # pyyaml
-
-        with open(path, "r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+        return "yaml"
     if ext in _TOML_EXTS:
-        with open(path, "rb") as f:
-            return tomllib.load(f)
-    # Default: JSON
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        return "toml"
+    if ext == ".json":
+        return "json"
+    if text is None:
+        text = path.read_text(encoding="utf-8")
+    import yaml
+
+    # JSON is a YAML subset; try the more specific parsers first.
+    for fmt, parse in (
+        ("json", json.loads),
+        ("toml", tomllib.loads),
+        ("yaml", yaml.safe_load),
+    ):
+        try:
+            if isinstance(parse(text), dict) and text.strip():
+                return fmt
+        except (ValueError, yaml.YAMLError):
+            continue
+    raise UnknownConfigFormat(
+        "Cannot identify config format; use .json, .yaml, .yml or .toml"
+    )
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    """Load a config file using the same format decision as the editor."""
+    text = path.read_text(encoding="utf-8")
+    fmt = config_format_for_path(path, text)
+    if fmt == "yaml":
+        import yaml
+
+        return yaml.safe_load(text) or {}
+    if fmt == "toml":
+        return tomllib.loads(text)
+    return json.loads(text)
+
+
+def _strip_none_for_toml(obj: Any) -> Any:
+    """Recursively remove ``None`` entries because TOML has no null type."""
+    if isinstance(obj, dict):
+        return {k: _strip_none_for_toml(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_none_for_toml(item) for item in obj if item is not None]
+    return obj
 
 
 def _serialize(data: dict[str, Any], ext: str) -> bytes:
@@ -73,7 +112,7 @@ def _serialize(data: dict[str, Any], ext: str) -> bytes:
     if ext in _TOML_EXTS:
         import tomli_w
 
-        return tomli_w.dumps(data).encode("utf-8")
+        return tomli_w.dumps(_strip_none_for_toml(data)).encode("utf-8")
     return json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
 
 
@@ -95,14 +134,15 @@ def _atomic_write(path: Path, payload: bytes) -> None:
         except OSError:
             pass
         raise
-    try:
-        dfd = os.open(str(path.parent), os.O_DIRECTORY)
+    if hasattr(os, "O_DIRECTORY"):
         try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+            dfd = os.open(str(path.parent), os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
 
 
 def backup_file(path: Path) -> Path | None:
@@ -129,7 +169,10 @@ def save_config(data: dict[str, Any], path: Path, *, backup: bool = False) -> No
     """Atomically save *data* to *path*; format inferred from the extension."""
     if backup:
         backup_file(path)
-    _atomic_write(path, _serialize(data, path.suffix.lower()))
+    ext = path.suffix.lower()
+    if ext not in _YAML_EXTS | _TOML_EXTS | {".json"} and path.is_file():
+        ext = "." + config_format_for_path(path)
+    _atomic_write(path, _serialize(data, ext))
 
 
 def load_yaml_roundtrip(path: Path):

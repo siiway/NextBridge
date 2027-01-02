@@ -38,21 +38,21 @@
 ## Special Thanks
 
  - NapCat
- - Lagrange.OneBot
- - OneBot v11
- - discord.py
- - python-telegram-bot
- - mautrix-python
- - lark-oapi
- - alibabacloud-dingtalk
- - khl-py
- - yunhu
- - slack-sdk
- - google-auth
- - neonize
- - psycopg2
- - ruamel.yaml
- - prometheus-client
+ - [Lagrange.OneBot](https://github.com/LagrangeDev/Lagrange.Core)
+ - [OneBot v11](https://github.com/botuniverse/onebot-11)
+ - [discord.py](https://discordpy.readthedocs.io/)
+ - [python-telegram-bot](https://python-telegram-bot.org/)
+ - [mautrix-python](https://github.com/mautrix/python)
+ - [lark-oapi](https://github.com/larksuite/oapi-sdk-python)
+ - [alibabacloud-dingtalk](https://pypi.org/project/alibabacloud-dingtalk/)
+ - [khl-py](https://pypi.org/project/khl-py/)
+ - [yunhu](https://pypi.org/project/yunhu/)
+ - [slack-sdk](https://github.com/slackapi/python-slack-sdk)
+ - [google-auth](https://github.com/googleapis/google-auth-library-python)
+ - [neonize](https://github.com/krypton-byte/neonize)
+ - [psycopg2](https://www.psycopg.org/docs/)
+ - [ruamel.yaml](https://yaml.dev/doc/ruamel.yaml/)
+ - [prometheus-client](https://github.com/prometheus/client_python)
 
 ## License
 

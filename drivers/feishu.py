@@ -40,8 +40,9 @@ import threading
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
+from pydantic import BaseModel
 
-from drivers import BaseDriver
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 import services.logger as log
 from services import media
@@ -99,7 +100,18 @@ class _LarkLogBridge(logging.Handler):
             self.logger.debug(f"[WS] {msg}")
 
 
+class FeishuChannel(BaseModel):
+    chat_id: str = channel_field("群聊 ID", "Chat ID", "oc_xxxxxxxx")
+
+
 class FeishuDriver(BaseDriver[FeishuConfig]):
+    meta = DriverMeta(
+        platform="feishu",
+        display_name="Feishu / Lark",
+        names={"zh": "飞书 / Lark"},
+        channel_model=FeishuChannel,
+    )
+
     def __init__(self, instance_id: str, config: FeishuConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global lark

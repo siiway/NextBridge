@@ -5,9 +5,10 @@ WhatsApp 驱动器使用 [neonize](https://github.com/krypton-byte/neonize)—�
 ## 准备工作
 
 1. 在 `config.json` 中添加 WhatsApp 实例配置（见下文）。
-2. 启动 NextBridge。首次运行时，终端会打印一个二维码。
-3. 打开手机上的 WhatsApp → **已关联设备** → **关联设备**，扫描二维码。
-4. 认证状态保存在 `storage_dir` 指定的 SQLite 文件中，重启后无需重新扫码（除非退出登录）。
+2. 确保已安装 `neonize` Python 包以及[系统要求](#系统要求)中列出的系统库。
+3. 启动 NextBridge。首次运行时，终端会打印一个二维码。
+4. 打开手机上的 WhatsApp → **已关联设备** → **关联设备**，扫描二维码。
+5. 认证状态保存在 `storage_dir` 指定的 SQLite 文件中，重启后无需重新扫码（除非退出登录）。
 
 ## 系统要求
 
@@ -67,10 +68,12 @@ neonize 根据不同平台需要安装特定的系统库：
 | WhatsApp 类型 | 附件类型 | 备注 |
 |---|---|---|
 | 文字消息 | — | 普通对话或扩展文本（回复、链接预览） |
-| 图片 | `image` | Caption 作为消息文本 |
-| 视频 | `video` | Caption 作为消息文本 |
-| 语音 / 音频 | `voice` | 文本设为 `[Voice Message]` |
-| 文件 | `file` | Caption 作为消息文本；文件名保留 |
+| 图片 | `image` | Caption 作为消息文本；不会下载媒体内容 |
+| 视频 | `video` | Caption 作为消息文本；不会下载媒体内容 |
+| 语音 / 音频 | `voice` | 文本设为 `[Voice Message]`；不会下载媒体内容 |
+| 文件 | `file` | Caption 作为消息文本；文件名保留；不会下载媒体内容 |
+
+从 WhatsApp 收到的附件仅携带文件名（没有 URL 或字节），因此桥接后在目标平台上显示为 `[类型: 文件名]` 文本。
 
 ## 发送
 

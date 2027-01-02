@@ -73,6 +73,7 @@ function enSidebar() {
         { text: 'Signal', link: `${prefix}/drivers/signal` },
         { text: 'Slack', link: `${prefix}/drivers/slack` },
         { text: 'Microsoft Teams', link: `${prefix}/drivers/teams` },
+        { text: 'WhatsApp', link: `${prefix}/drivers/whatsapp` },
         { text: 'Google Chat', link: `${prefix}/drivers/googlechat` },
         { text: 'Mattermost', link: `${prefix}/drivers/mattermost` },
         { text: 'VoceChat', link: `${prefix}/drivers/vocechat` },
@@ -84,6 +85,7 @@ function enSidebar() {
       text: 'Extending',
       items: [
         { text: 'Plugin Development', link: `${prefix}/plugins` },
+        { text: 'WebUI Console', link: `${prefix}/webui` },
         { text: 'Admin API', link: `${prefix}/admin-api` },
       ],
     },
@@ -119,6 +121,7 @@ function zhSidebar() {
         { text: 'Signal', link: `${prefix}/drivers/signal` },
         { text: 'Slack', link: `${prefix}/drivers/slack` },
         { text: 'Microsoft Teams', link: `${prefix}/drivers/teams` },
+        { text: 'WhatsApp', link: `${prefix}/drivers/whatsapp` },
         { text: 'Google Chat', link: `${prefix}/drivers/googlechat` },
         { text: 'Mattermost', link: `${prefix}/drivers/mattermost` },
         { text: 'VoceChat', link: `${prefix}/drivers/vocechat` },
@@ -130,6 +133,7 @@ function zhSidebar() {
       text: '扩展',
       items: [
         { text: '插件开发', link: `${prefix}/plugins` },
+        { text: 'WebUI 控制台', link: `${prefix}/webui` },
         { text: '管理 API', link: `${prefix}/admin-api` },
       ],
     },

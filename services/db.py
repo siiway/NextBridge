@@ -22,6 +22,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session
 
 import services.logger as log
@@ -548,6 +549,53 @@ class MessageDB:
             )
             return s.execute(stmt).scalar_one_or_none()
 
+    def add_user_binding(self, source: tuple[str, str], target: tuple[str, str]) -> str:
+        """Link two accounts, appending to an existing group when unambiguous."""
+        if source[0] == target[0]:
+            raise ValueError("Select two different instances")
+        with self._session() as session:
+            if self._engine.dialect.name == "sqlite":
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            existing = [
+                row
+                for key in sorted((source, target))
+                if (row := session.get(UserBinding, key, with_for_update=True))
+                is not None
+            ]
+            if len(existing) == 2:
+                if existing[0].global_user_id == existing[1].global_user_id:
+                    raise ValueError("Accounts are already linked to each other")
+                raise ValueError("Both accounts are already linked to other groups")
+            global_id = (
+                str(existing[0].global_user_id) if existing else str(uuid.uuid4())
+            )
+            if existing:
+                occupied = session.scalars(
+                    select(UserBinding).where(
+                        UserBinding.global_user_id == global_id,
+                        UserBinding.instance_id.in_([source[0], target[0]]),
+                    )
+                ).all()
+                if len(occupied) > 1:
+                    raise ValueError(
+                        "The group already has an account on that instance"
+                    )
+            for instance, user in (source, target):
+                if existing and existing[0].instance_id == instance:
+                    continue
+                session.add(
+                    UserBinding(
+                        global_user_id=global_id,
+                        instance_id=instance,
+                        platform_user_id=user,
+                    )
+                )
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                raise ValueError("Account already bound") from exc
+            return global_id
+
     def remove_user_binding(
         self,
         instance_id: str,
@@ -567,12 +615,13 @@ class MessageDB:
 
             global_id: str = row
             if target_instance_id:
-                s.execute(
-                    delete(UserBinding).where(
-                        UserBinding.global_user_id == global_id,
-                        UserBinding.instance_id == target_instance_id,
-                    )
+                stmt = delete(UserBinding).where(
+                    UserBinding.global_user_id == global_id,
+                    UserBinding.instance_id == target_instance_id,
                 )
+                if target_instance_id == instance_id:
+                    stmt = stmt.where(UserBinding.platform_user_id == platform_user_id)
+                s.execute(stmt)
             else:
                 s.execute(
                     delete(UserBinding).where(UserBinding.global_user_id == global_id)

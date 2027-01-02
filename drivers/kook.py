@@ -20,7 +20,9 @@ import io
 import re
 from typing import Any
 
-from drivers import BaseDriver
+from pydantic import BaseModel
+
+from drivers import BaseDriver, DriverMeta, channel_field
 from drivers.registry import register
 from services import media
 from services.config import UNSET, get_proxy
@@ -42,7 +44,17 @@ class KookConfig(_DriverConfig):
     proxy: str | None = UNSET
 
 
+class KookChannel(BaseModel):
+    channel_id: str = channel_field("频道 ID", "Channel ID", "1234567890")
+
+
 class KookDriver(BaseDriver[KookConfig]):
+    meta = DriverMeta(
+        platform="kook",
+        display_name="KOOK",
+        channel_model=KookChannel,
+    )
+
     def __init__(self, instance_id: str, config: KookConfig, bridge):
         super().__init__(instance_id, config, bridge)
         global khl, ClientSession, ProxyConnector
